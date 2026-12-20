@@ -118,3 +118,28 @@ export function formatDayShort(date: string): string {
   const [, month, day] = date.split('-')
   return `${day}.${month}`
 }
+
+/**
+ * Подпись даты в списке: близкие дни словами, остальное числом. «Вчера» и
+ * «сегодня» различать важнее, чем знать точное число, — именно по ним
+ * видно, что просрочено.
+ */
+export function relativeDayLabel(date: string): string {
+  const today = todayLocalDate()
+  if (date === today) return 'сегодня'
+  if (date === shiftDate(today, 1)) return 'завтра'
+  if (date === shiftDate(today, -1)) return 'вчера'
+  const sameYear = date.slice(0, 4) === today.slice(0, 4)
+  return new Intl.DateTimeFormat('ru-RU', {
+    day: 'numeric',
+    month: 'short',
+    // Год показываем только если он не этот: «3 февр. 2027 г.» в обычном
+    // списке — лишний шум.
+    ...(sameYear ? {} : { year: 'numeric' }),
+  }).format(parseLocalDate(date))
+}
+
+/** Дата прошла — задача просрочена (сегодняшняя ещё нет). */
+export function isOverdue(date: string): boolean {
+  return date < todayLocalDate()
+}

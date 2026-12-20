@@ -1,0 +1,48 @@
+<script setup lang="ts">
+import { Check, Star } from '@lucide/vue'
+import { computed } from 'vue'
+import { isOverdue, relativeDayLabel } from '../lib/date'
+import type { Task } from '../lib/db'
+import { toggleDone, toggleImportant } from '../lib/tasks'
+
+const props = defineProps<{ task: Task }>()
+const emit = defineEmits<{ open: [task: Task] }>()
+
+const overdue = computed(() => !props.task.doneAt && props.task.dueDate !== null && isOverdue(props.task.dueDate))
+</script>
+
+<template>
+  <div class="glass rounded-2xl p-3 flex items-center gap-3">
+    <button
+      type="button"
+      :aria-label="task.doneAt ? `Вернуть: ${task.title}` : `Выполнено: ${task.title}`"
+      @click="toggleDone(task)"
+      class="shrink-0 w-6 h-6 rounded-full grid place-items-center border"
+      :class="task.doneAt ? 'border-transparent text-done' : 'border-line text-transparent'"
+      :style="task.doneAt ? { backgroundColor: 'color-mix(in srgb, var(--done) 16%, transparent)' } : undefined"
+    >
+      <Check :size="14" />
+    </button>
+
+    <!-- Вся строка открывает форму: попадать пальцем в мелкий «карандаш» на
+         телефоне неудобно, а отдельная кнопка «изменить» съела бы ширину -->
+    <button type="button" class="flex-1 min-w-0 text-left" @click="emit('open', task)">
+      <span class="block text-sm text-ink truncate" :class="task.doneAt ? 'line-through text-muted' : ''">
+        {{ task.title }}
+      </span>
+      <span v-if="task.dueDate" class="block text-xs" :class="overdue ? 'text-do' : 'text-muted'">
+        {{ relativeDayLabel(task.dueDate) }}
+      </span>
+    </button>
+
+    <button
+      type="button"
+      :aria-label="task.important ? `Не важно: ${task.title}` : `Важно: ${task.title}`"
+      @click="toggleImportant(task)"
+      class="shrink-0 p-1"
+      :class="task.important ? 'text-plan' : 'text-muted opacity-40'"
+    >
+      <Star :size="18" :fill="task.important ? 'currentColor' : 'none'" />
+    </button>
+  </div>
+</template>

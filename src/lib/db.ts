@@ -108,35 +108,3 @@ db.version(1).stores({
 export function newId(): string {
   return crypto.randomUUID()
 }
-
-/** Сегодня в виде YYYY-MM-DD по локальному времени устройства. */
-export function today(): string {
-  const d = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
-/** Порог срочности по умолчанию, дней. Настраивается (ключ `urgentDays`). */
-export const DEFAULT_URGENT_DAYS = 3
-
-/**
- * Срочность — свойство времени, а не задачи: считаем её из даты каждый раз,
- * а не храним флажок, который назавтра протухнет. Ручной перебив
- * (`urgentManual`) нужен для «даты нет, а горит» и наоборот.
- */
-export function isUrgent(task: Task, urgentDays = DEFAULT_URGENT_DAYS, now = today()): boolean {
-  if (task.urgentManual !== null) return task.urgentManual
-  if (!task.dueDate) return false
-  const limit = new Date(`${now}T00:00:00`)
-  limit.setDate(limit.getDate() + urgentDays)
-  return new Date(`${task.dueDate}T00:00:00`) <= limit
-}
-
-export type Quadrant = 'do' | 'plan' | 'unload' | 'someday'
-
-/** Квадрант нигде не хранится — он и есть пара (важно, срочно). */
-export function quadrantOf(task: Task, urgentDays = DEFAULT_URGENT_DAYS, now = today()): Quadrant {
-  const urgent = isUrgent(task, urgentDays, now)
-  if (task.important) return urgent ? 'do' : 'plan'
-  return urgent ? 'unload' : 'someday'
-}

@@ -1,0 +1,153 @@
+<script setup lang="ts">
+import { Star, Trash2, X } from '@lucide/vue'
+import { ref, watch } from 'vue'
+import { shiftDate, todayLocalDate } from '../lib/date'
+import type { Task } from '../lib/db'
+import { createTask, deleteTask, updateTask } from '../lib/tasks'
+
+/**
+ * Форма задачи — шторка снизу. Одна и та же для создания и правки: поля
+ * те же, разница только в заголовке и в кнопке удаления.
+ *
+ * Правка сохраняется по «Готово», а не на каждое нажатие клавиши: иначе
+ * каждая буква — это запись в IndexedDB, `dirty` и дёрганый синк.
+ */
+const props = defineProps<{ task: Task | null; open: boolean }>()
+const emit = defineEmits<{ close: [] }>()
+
+const title = ref('')
+const note = ref('')
+const dueDate = ref('')
+const important = ref(false)
+
+watch(
+  () => [props.open, props.task] as const,
+  ([open, task]) => {
+    if (!open) return
+    title.value = task?.title ?? ''
+    note.value = task?.note ?? ''
+    dueDate.value = task?.dueDate ?? ''
+    important.value = task?.important ?? false
+  },
+  { immediate: true },
+)
+
+const QUICK_DATES = [
+  { label: 'Сегодня', value: () => todayLocalDate() },
+  { label: 'Завтра', value: () => shiftDate(todayLocalDate(), 1) },
+  { label: 'Через неделю', value: () => shiftDate(todayLocalDate(), 7) },
+]
+
+async function save() {
+  const t = title.value.trim()
+  if (!t) return
+  const fields = {
+    title: t,
+    note: note.value.trim() || null,
+    dueDate: dueDate.value || null,
+    important: important.value,
+  }
+  if (props.task) {
+    // Разобранной задача становится в момент правки: если её открыли из
+    // инбокса и выставили дату и важность — разбор и есть.
+    await updateTask(props.task.id, { ...fields, inbox: false })
+  } else {
+    await createTask(fields)
+  }
+  emit('close')
+}
+
+async function remove() {
+  if (!props.task) return
+  if (!confirm(`Удалить «${props.task.title}»?`)) return
+  await deleteTask(props.task.id)
+  emit('close')
+}
+</script>
+
+<template>
+  <!-- Подложка: тап мимо шторки закрывает. Без сохранения — правки в полях
+       не трогали базу, терять нечего -->
+  <div v-if="open" class="fixed inset-0 z-40 bg-black/40" @click="emit('close')" />
+
+  <div
+    v-if="open"
+    class="fixed inset-x-0 bottom-0 z-50 rounded-t-3xl glass p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col gap-3 max-h-[85dvh] overflow-y-auto"
+  >
+    <header class="flex items-center gap-2">
+      <h2 class="flex-1 text-base font-semibold text-ink">{{ task ? 'Задача' : 'Новая задача' }}</h2>
+      <button v-if="task" type="button" aria-label="Удалить" @click="remove" class="p-2 text-muted">
+        <Trash2 :size="18" />
+      </button>
+      <button type="button" aria-label="Закрыть" @click="emit('close')" class="p-2 text-muted">
+        <X :size="18" />
+      </button>
+    </header>
+
+    <input
+      v-model="title"
+      type="text"
+      placeholder="Что сделать?"
+      class="rounded-2xl bg-card-solid/60 border border-line p-3 text-sm text-ink outline-none focus:ring-2 focus:ring-accent"
+    />
+
+    <textarea
+      v-model="note"
+      rows="3"
+      placeholder="Заметка"
+      class="rounded-2xl bg-card-solid/60 border border-line p-3 text-sm text-ink outline-none focus:ring-2 focus:ring-accent resize-none"
+    />
+
+    <button
+      type="button"
+      @click="important = !important"
+      class="rounded-2xl border p-3 flex items-center gap-2 text-sm"
+      :class="important ? 'border-transparent text-plan' : 'border-line text-muted'"
+      :style="important ? { backgroundColor: 'color-mix(in srgb, var(--plan) 12%, transparent)' } : undefined"
+    >
+      <Star :size="18" :fill="important ? 'currentColor' : 'none'" />
+      {{ important ? 'Важная' : 'Не важная' }}
+    </button>
+
+    <div class="flex flex-col gap-2">
+      <!-- Срок, а не «срочность»: срочность приложение считает само из этой
+           даты, вручную её тут не ставят (README «Срочность считается сама») -->
+      <span class="text-xs text-muted">Срок</span>
+      <div class="flex flex-wrap gap-2">
+        <button
+          v-for="quick in QUICK_DATES"
+          :key="quick.label"
+          type="button"
+          @click="dueDate = quick.value()"
+          class="rounded-xl border border-line px-3 py-2 text-xs"
+          :class="dueDate === quick.value() ? 'text-accent' : 'text-muted'"
+          :style="dueDate === quick.value() ? { backgroundColor: 'color-mix(in srgb, var(--accent) 12%, transparent)' } : undefined"
+        >
+          {{ quick.label }}
+        </button>
+        <button
+          v-if="dueDate"
+          type="button"
+          @click="dueDate = ''"
+          class="rounded-xl border border-line px-3 py-2 text-xs text-muted"
+        >
+          Без срока
+        </button>
+      </div>
+      <input
+        v-model="dueDate"
+        type="date"
+        class="rounded-2xl bg-card-solid/60 border border-line p-3 text-sm text-ink outline-none focus:ring-2 focus:ring-accent"
+      />
+    </div>
+
+    <button
+      type="button"
+      :disabled="!title.trim()"
+      @click="save"
+      class="rounded-2xl py-3 text-white font-medium bg-accent disabled:opacity-40"
+    >
+      Готово
+    </button>
+  </div>
+</template>

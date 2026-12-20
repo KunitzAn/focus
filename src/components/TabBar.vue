@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ListTodo, Settings } from '@lucide/vue'
+import { CalendarCheck, ListTodo, Settings } from '@lucide/vue'
 import { RouterLink, useRoute } from 'vue-router'
 
-// Этап 0: только «Сегодня» и «Настройки». Матрица и Направления добавятся
-// на этапах 2 и 3 — см. README «План по этапам».
+// Этап 1. Матрица и Направления добавятся на этапах 2 и 3 — см. README
+// «План по этапам».
 const tabs = [
-  { to: '/', label: 'Сегодня', icon: ListTodo, color: 'var(--indigo)', match: (n: string) => n === 'today' },
+  { to: '/', label: 'Сегодня', icon: CalendarCheck, color: 'var(--indigo)', match: (n: string) => n === 'today' },
+  { to: '/tasks', label: 'Задачи', icon: ListTodo, color: 'var(--plan)', match: (n: string) => n === 'tasks' },
   { to: '/settings', label: 'Настройки', icon: Settings, color: 'var(--someday)', match: (n: string) => n === 'settings' },
 ]
 const route = useRoute()

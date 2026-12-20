@@ -8,6 +8,7 @@ const route = useRoute()
 // `--accent` — не бренд, а цвет текущего раздела: им красятся кнопки,
 // активные вкладки и поля ввода внутри раздела.
 const SECTION_COLOR: Record<string, string> = {
+  tasks: 'var(--plan)',
   settings: 'var(--someday)',
 }
 watchEffect(() => {

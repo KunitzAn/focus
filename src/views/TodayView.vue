@@ -1,31 +1,48 @@
 <script setup lang="ts">
-import { Check, Plus } from '@lucide/vue'
+import { Inbox, Plus } from '@lucide/vue'
 import { computed, ref } from 'vue'
+import { RouterLink } from 'vue-router'
+import TaskRow from '../components/TaskRow.vue'
+import TaskSheet from '../components/TaskSheet.vue'
+import { isOverdue, todayLocalDate } from '../lib/date'
 import { db, type Task } from '../lib/db'
-import { addToInbox, alive, deleteTask, toggleDone } from '../lib/tasks'
+import { addToInbox, alive, byDoneDesc, byPosition, moveToToday } from '../lib/tasks'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 /**
- * Этап 0 + первый кусок этапа 1: инбокс. Поле захвата и список — этого
- * достаточно, чтобы проверить сквозь: запись в IndexedDB → dirty → push →
- * pull на втором устройстве. «Сегодня», матрица и направления — этапы 1–3,
- * см. README «План по этапам».
+ * Главный экран. Три блока сверху вниз: просрочено, на сегодня и важное без
+ * даты. Третий — чтобы квадрант «Планировать» не выпадал из поля зрения:
+ * без него делается только горящее, а важное-не-срочное копится молча
+ * (README «Экраны»).
  */
 const all = useLiveQuery<Task[]>(() => db.tasks.toArray(), [])
-const tasks = computed(() =>
-  alive(all.value)
-    .filter((t) => !t.doneAt)
-    .sort((a, b) => a.position - b.position),
+const open = computed(() => alive(all.value).filter((t) => !t.doneAt))
+
+const today = todayLocalDate()
+
+const overdue = computed(() => open.value.filter((t) => t.dueDate && isOverdue(t.dueDate)).sort(byPosition))
+const dueToday = computed(() => open.value.filter((t) => t.dueDate === today).sort(byPosition))
+const importantNoDate = computed(() =>
+  open.value.filter((t) => t.important && !t.dueDate && !t.inbox).sort(byPosition),
 )
-const done = computed(() =>
+const inboxCount = computed(() => open.value.filter((t) => t.inbox).length)
+
+// Сделанное сегодня: видно, что день не прошёл зря. Вчерашнее сюда не
+// лезет — для истории будет Архив (этап 5).
+const doneToday = computed(() =>
   alive(all.value)
-    .filter((t) => t.doneAt)
-    .sort((a, b) => (b.doneAt ?? '').localeCompare(a.doneAt ?? '')),
+    .filter((t) => t.doneAt && t.doneAt.slice(0, 10) === today)
+    .sort(byDoneDesc),
 )
 
+const empty = computed(
+  () => !overdue.value.length && !dueToday.value.length && !importantNoDate.value.length,
+)
+
+// --- захват ---------------------------------------------------------------
 const draft = ref('')
 
-async function submit() {
+async function capture() {
   const title = draft.value.trim()
   if (!title) return
   // Поле чистим сразу, не дожидаясь записи: мысль уже «сдана», и если
@@ -33,80 +50,88 @@ async function submit() {
   draft.value = ''
   await addToInbox(title)
 }
+
+// --- форма ----------------------------------------------------------------
+const sheetOpen = ref(false)
+const editing = ref<Task | null>(null)
+
+function openTask(task: Task) {
+  editing.value = task
+  sheetOpen.value = true
+}
+
+function openNew() {
+  editing.value = null
+  sheetOpen.value = true
+}
 </script>
 
 <template>
   <main class="min-h-dvh pb-24 px-4 pt-[env(safe-area-inset-top)] bg-bg">
     <div class="mx-auto max-w-md flex flex-col gap-4">
-      <header class="pt-5">
-        <h1 class="text-2xl font-bold text-ink">Инбокс</h1>
-        <p class="text-sm text-muted">Кинь мысль сюда — разберём потом.</p>
-      </header>
-
-      <div class="flex gap-2">
-        <input
-          v-model="draft"
-          type="text"
-          placeholder="Что сделать?"
-          enterkeyhint="done"
-          @keyup.enter="submit"
-          class="flex-1 rounded-2xl glass p-3 text-sm text-ink outline-none focus:ring-2 focus:ring-accent"
-        />
+      <header class="pt-5 flex items-center gap-3">
+        <h1 class="flex-1 text-2xl font-bold text-ink">Сегодня</h1>
         <button
           type="button"
-          :disabled="!draft.trim()"
-          @click="submit"
-          aria-label="Добавить"
-          class="shrink-0 w-12 rounded-2xl grid place-items-center text-white bg-accent disabled:opacity-40"
+          aria-label="Новая задача"
+          @click="openNew"
+          class="shrink-0 w-10 h-10 rounded-2xl grid place-items-center text-white bg-accent"
         >
           <Plus :size="20" />
         </button>
-      </div>
+      </header>
 
-      <ul v-if="tasks.length" class="flex flex-col gap-2">
-        <li
-          v-for="task in tasks"
-          :key="task.id"
-          class="glass rounded-2xl p-3 flex items-center gap-3"
-        >
-          <button
-            type="button"
-            :aria-label="`Выполнено: ${task.title}`"
-            @click="toggleDone(task)"
-            class="shrink-0 w-6 h-6 rounded-full border border-line grid place-items-center text-transparent hover:text-muted"
-          >
-            <Check :size="14" />
-          </button>
-          <span class="flex-1 text-sm text-ink">{{ task.title }}</span>
-          <button
-            type="button"
-            :aria-label="`Удалить: ${task.title}`"
-            @click="deleteTask(task.id)"
-            class="shrink-0 text-xs text-muted px-2 py-1"
-          >
-            Удалить
-          </button>
-        </li>
-      </ul>
-      <p v-else class="text-sm text-muted text-center py-8">Пусто. И это нормально.</p>
+      <input
+        v-model="draft"
+        type="text"
+        placeholder="Кинуть мысль в инбокс"
+        enterkeyhint="done"
+        @keyup.enter="capture"
+        class="rounded-2xl glass p-3 text-sm text-ink outline-none focus:ring-2 focus:ring-accent"
+      />
 
-      <details v-if="done.length" class="glass rounded-2xl p-3">
-        <summary class="text-sm text-muted cursor-pointer">Сделано — {{ done.length }}</summary>
-        <ul class="flex flex-col gap-2 pt-3">
-          <li v-for="task in done" :key="task.id" class="flex items-center gap-3">
-            <button
-              type="button"
-              :aria-label="`Вернуть: ${task.title}`"
-              @click="toggleDone(task)"
-              class="shrink-0 w-6 h-6 rounded-full grid place-items-center text-done"
-              :style="{ backgroundColor: 'color-mix(in srgb, var(--done) 16%, transparent)' }"
-            >
-              <Check :size="14" />
-            </button>
-            <span class="flex-1 text-sm text-muted line-through">{{ task.title }}</span>
-          </li>
-        </ul>
+      <RouterLink
+        v-if="inboxCount"
+        to="/tasks?filter=inbox"
+        class="glass rounded-2xl p-3 flex items-center gap-2 text-sm text-ink"
+      >
+        <Inbox :size="16" class="text-muted" />
+        <span class="flex-1">В инбоксе: {{ inboxCount }}</span>
+        <span class="text-xs text-accent">Разобрать</span>
+      </RouterLink>
+
+      <section v-if="overdue.length" class="flex flex-col gap-2">
+        <h2 class="text-xs font-semibold text-do px-1">Просрочено</h2>
+        <div v-for="task in overdue" :key="task.id" class="flex flex-col gap-1">
+          <TaskRow :task="task" @open="openTask" />
+          <button type="button" @click="moveToToday(task.id)" class="self-end text-xs text-muted px-2">
+            Перенести на сегодня
+          </button>
+        </div>
+      </section>
+
+      <section v-if="dueToday.length" class="flex flex-col gap-2">
+        <h2 class="text-xs font-semibold text-muted px-1">На сегодня</h2>
+        <TaskRow v-for="task in dueToday" :key="task.id" :task="task" @open="openTask" />
+      </section>
+
+      <section v-if="importantNoDate.length" class="flex flex-col gap-2">
+        <h2 class="text-xs font-semibold text-plan px-1">Важное без срока</h2>
+        <TaskRow v-for="task in importantNoDate" :key="task.id" :task="task" @open="openTask" />
+      </section>
+
+      <p v-if="empty" class="text-sm text-muted text-center py-8">
+        На сегодня ничего. Можно выдохнуть.
+      </p>
+
+      <details v-if="doneToday.length" class="glass rounded-2xl p-3">
+        <summary class="text-sm text-muted cursor-pointer">Сделано сегодня — {{ doneToday.length }}</summary>
+        <div class="flex flex-col gap-2 pt-3">
+          <TaskRow v-for="task in doneToday" :key="task.id" :task="task" @open="openTask" />
+        </div>
       </details>
     </div>
+
+    <TaskSheet :open="sheetOpen" :task="editing" @close="sheetOpen = false" />
   </main>
 </template>
