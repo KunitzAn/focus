@@ -92,7 +92,7 @@ function openNew() {
 
       <RouterLink
         v-if="inboxCount"
-        to="/tasks?filter=inbox"
+        to="/matrix"
         class="glass rounded-2xl p-3 flex items-center gap-2 text-sm text-ink"
       >
         <Inbox :size="16" class="text-muted" />

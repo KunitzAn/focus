@@ -20,6 +20,14 @@ const title = ref('')
 const note = ref('')
 const dueDate = ref('')
 const important = ref(false)
+/** '' — считать из срока; 'yes'/'no' — ручной перебив (urgentManual). */
+const urgency = ref<'' | 'yes' | 'no'>('')
+
+const URGENCY_OPTIONS = [
+  { value: '', label: 'По сроку' },
+  { value: 'yes', label: 'Горит' },
+  { value: 'no', label: 'Не горит' },
+] as const
 
 watch(
   () => [props.open, props.task] as const,
@@ -29,6 +37,7 @@ watch(
     note.value = task?.note ?? ''
     dueDate.value = task?.dueDate ?? ''
     important.value = task?.important ?? false
+    urgency.value = task?.urgentManual === null || task?.urgentManual === undefined ? '' : task.urgentManual ? 'yes' : 'no'
   },
   { immediate: true },
 )
@@ -47,6 +56,7 @@ async function save() {
     note: note.value.trim() || null,
     dueDate: dueDate.value || null,
     important: important.value,
+    urgentManual: urgency.value === '' ? null : urgency.value === 'yes',
   }
   if (props.task) {
     // Разобранной задача становится в момент правки: если её открыли из
@@ -145,6 +155,29 @@ async function remove() {
         type="date"
         class="rounded-2xl bg-card-solid/60 border border-line p-3 text-sm text-ink outline-none focus:ring-2 focus:ring-accent"
       />
+    </div>
+
+    <div class="flex flex-col gap-2">
+      <span class="text-xs text-muted">Срочность</span>
+      <div class="flex gap-2">
+        <button
+          v-for="opt in URGENCY_OPTIONS"
+          :key="opt.value"
+          type="button"
+          @click="urgency = opt.value"
+          class="flex-1 rounded-xl border px-3 py-2 text-xs"
+          :class="urgency === opt.value ? 'border-transparent text-accent' : 'border-line text-muted'"
+          :style="urgency === opt.value ? { backgroundColor: 'color-mix(in srgb, var(--accent) 12%, transparent)' } : undefined"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
+      <!-- «По сроку» — нормальное состояние: срочность пересчитывается
+           каждый день сама. Две другие кнопки — для «срока нет, а горит» и
+           наоборот -->
+      <p class="text-[11px] text-muted leading-tight">
+        Обычно оставляй «по сроку»: тогда задача становится срочной сама, когда срок подходит.
+      </p>
     </div>
 
     <button

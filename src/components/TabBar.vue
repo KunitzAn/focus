@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { CalendarCheck, ListTodo, Settings } from '@lucide/vue'
+import { CalendarCheck, Grid2x2, Settings } from '@lucide/vue'
 import { RouterLink, useRoute } from 'vue-router'
 
-// Этап 1. Матрица и Направления добавятся на этапах 2 и 3 — см. README
-// «План по этапам».
+// Этап 2. Направления добавятся на этапе 3 — см. README «План по этапам».
 const tabs = [
   { to: '/', label: 'Сегодня', icon: CalendarCheck, color: 'var(--indigo)', match: (n: string) => n === 'today' },
-  { to: '/tasks', label: 'Задачи', icon: ListTodo, color: 'var(--plan)', match: (n: string) => n === 'tasks' },
+  { to: '/matrix', label: 'Матрица', icon: Grid2x2, color: 'var(--plan)', match: (n: string) => n === 'matrix' },
   { to: '/settings', label: 'Настройки', icon: Settings, color: 'var(--someday)', match: (n: string) => n === 'settings' },
 ]
 const route = useRoute()

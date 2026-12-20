@@ -10,6 +10,7 @@ import {
   removePasskey,
   type PasskeyInfo,
 } from '../lib/passkey'
+import { setSetting, urgentDays } from '../lib/settings'
 import { lastSyncError, lastSyncReport, listPendingRows, pendingCount, runSync, syncing, type PendingRow } from '../lib/sync'
 
 // --- Face ID (passkey) ---------------------------------------------------
@@ -91,6 +92,9 @@ const syncMessage = computed(() => {
   return lastSyncError.value
 })
 
+// --- Матрица -------------------------------------------------------------
+const URGENT_DAYS_OPTIONS = [1, 2, 3, 5, 7]
+
 // --- Аккаунт -------------------------------------------------------------
 async function signOut() {
   // Локальные данные не стираем: они понадобятся, если войдёт тот же
@@ -111,6 +115,26 @@ async function signOut() {
         <h2 class="text-sm font-semibold text-ink">Аккаунт</h2>
         <p class="text-sm text-muted">{{ me?.email ?? 'не вошли' }}</p>
         <button type="button" @click="signOut" class="self-start text-sm text-red-500 pt-1">Выйти</button>
+      </section>
+
+      <section class="glass rounded-2xl p-4 flex flex-col gap-3">
+        <h2 class="text-sm font-semibold text-ink">Матрица</h2>
+        <p class="text-sm text-muted">
+          За сколько дней до срока задача становится срочной и переезжает в верхние квадранты.
+        </p>
+        <div class="flex gap-2">
+          <button
+            v-for="days in URGENT_DAYS_OPTIONS"
+            :key="days"
+            type="button"
+            @click="setSetting('urgentDays', String(days))"
+            class="flex-1 rounded-xl border py-2 text-xs"
+            :class="urgentDays === days ? 'border-transparent text-accent' : 'border-line text-muted'"
+            :style="urgentDays === days ? { backgroundColor: 'color-mix(in srgb, var(--accent) 12%, transparent)' } : undefined"
+          >
+            {{ days }}
+          </button>
+        </div>
       </section>
 
       <section v-if="canUsePasskey" class="glass rounded-2xl p-4 flex flex-col gap-3">

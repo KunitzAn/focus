@@ -36,6 +36,25 @@ export const QUADRANTS: { key: Quadrant; title: string; hint: string; color: str
   { key: 'someday', title: 'Когда-нибудь', hint: 'Парковка', color: 'var(--someday)' },
 ]
 
+/**
+ * Каким должен стать `urgentManual`, чтобы задача оказалась срочной или
+ * несрочной по нашему желанию. Перебив ставим, только если желаемое
+ * расходится с тем, что и так следует из срока; совпало — стираем (`null`).
+ *
+ * Так матрица остаётся самоподдерживающейся: перебив живёт ровно до тех
+ * пор, пока противоречит дате, и не застревает навсегда.
+ */
+export function urgentManualFor(
+  task: Task,
+  wantUrgent: boolean,
+  urgentDays = DEFAULT_URGENT_DAYS,
+  now = todayLocalDate(),
+): boolean | null {
+  // Считаем «как было бы без перебива» — сам перебив тут не при чём.
+  const byDate = isUrgent({ ...task, urgentManual: null }, urgentDays, now)
+  return byDate === wantUrgent ? null : wantUrgent
+}
+
 /** Квадрант нигде не хранится — он и есть пара (важно, срочно). */
 export function quadrantOf(task: Task, urgentDays = DEFAULT_URGENT_DAYS, now = todayLocalDate()): Quadrant {
   const urgent = isUrgent(task, urgentDays, now)

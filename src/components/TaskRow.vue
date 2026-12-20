@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { Check, Star } from '@lucide/vue'
+import { Check, Move, Star } from '@lucide/vue'
 import { computed } from 'vue'
 import { isOverdue, relativeDayLabel } from '../lib/date'
 import type { Task } from '../lib/db'
 import { toggleDone, toggleImportant } from '../lib/tasks'
 
-const props = defineProps<{ task: Task }>()
-const emit = defineEmits<{ open: [task: Task] }>()
+const props = withDefaults(defineProps<{ task: Task; movable?: boolean }>(), { movable: false })
+const emit = defineEmits<{ open: [task: Task]; move: [task: Task] }>()
 
 const overdue = computed(() => !props.task.doneAt && props.task.dueDate !== null && isOverdue(props.task.dueDate))
 </script>
@@ -33,6 +33,18 @@ const overdue = computed(() => !props.task.doneAt && props.task.dueDate !== null
       <span v-if="task.dueDate" class="block text-xs" :class="overdue ? 'text-do' : 'text-muted'">
         {{ relativeDayLabel(task.dueDate) }}
       </span>
+    </button>
+
+    <!-- Вместо перетаскивания: на iOS в PWA drag не работает, см.
+         QuadrantPicker.vue -->
+    <button
+      v-if="movable"
+      type="button"
+      :aria-label="`Переместить: ${task.title}`"
+      @click="emit('move', task)"
+      class="shrink-0 p-1 text-muted opacity-60"
+    >
+      <Move :size="16" />
     </button>
 
     <button
