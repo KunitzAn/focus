@@ -6,9 +6,45 @@ export interface Me {
   email: string
 }
 
+/**
+ * Кто вошёл на этом устройстве. Хранится локально и переживает перезапуск:
+ * офлайн ответа `/api/me` нет, а знать, чей это аккаунт, приложению всё
+ * равно надо — иначе в Настройках «не вошли» при полном списке своих задач
+ * (поймали на телефоне в авиарежиме).
+ *
+ * Это кэш, а не доказательство сессии: доступ к данным всё так же решает
+ * кука и ответ сервера. Протухшую сессию ловит `checkSession` — приходит
+ * 401, кэш стирается, `signedOut` уводит на вход.
+ */
+const ME_KEY = 'focus:me'
+
+function cacheMe(value: Me | null): void {
+  try {
+    if (value) localStorage.setItem(ME_KEY, JSON.stringify(value))
+    else localStorage.removeItem(ME_KEY)
+  } catch {
+    // нет хранилища (приватный режим, почищенные данные сайта) — не страшно
+  }
+}
+
+function readCachedMe(): Me | null {
+  try {
+    const raw = localStorage.getItem(ME_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<Me>
+    // Проверяем поля, а не доверяем: в localStorage мог остаться мусор от
+    // прошлых версий, а `me` с кривым userId сломал бы сброс при смене
+    // аккаунта в sync.ts.
+    if (typeof parsed.userId !== 'number' || typeof parsed.email !== 'string') return null
+    return { userId: parsed.userId, email: parsed.email }
+  } catch {
+    return null
+  }
+}
+
 // Модульный синглтон-стейт — сессия одна на всё приложение,
 // Pinia ради одного объекта не нужна.
-export const me = ref<Me | null>(null)
+export const me = ref<Me | null>(readCachedMe())
 export const authChecked = ref(false)
 /**
  * Сервер точно сказал «не вошли» (401) или нажали «Выйти». Не путать с
@@ -17,15 +53,21 @@ export const authChecked = ref(false)
  */
 export const signedOut = ref(false)
 
+/** Единственная точка, где меняется `me` — чтобы кэш не разъезжался с ним. */
+export function setMe(value: Me | null): void {
+  me.value = value
+  cacheMe(value)
+}
+
 export async function checkSession(): Promise<Me | null> {
   try {
-    me.value = await api.get<Me>('/api/me')
+    setMe(await api.get<Me>('/api/me'))
     signedOut.value = false
   } catch (err) {
     // Сбрасываем только на настоящий «не вошли» (401). Нет сети/таймаут —
     // не повод разлогинивать: оставляем то, что уже знали.
     if (err instanceof ApiError && err.status === 401) {
-      me.value = null
+      setMe(null)
       signedOut.value = true
     }
   } finally {
@@ -39,10 +81,13 @@ export async function requestLoginCode(email: string): Promise<void> {
 }
 
 export async function verifyLoginCode(email: string, code: string): Promise<void> {
-  me.value = await api.post<Me>('/api/auth/verify-code', { email, code })
+  const user = await api.post<Me>('/api/auth/verify-code', { email, code })
+  setMe(user)
   authChecked.value = true
   signedOut.value = false
-  rememberEmail(me.value.email)
+  // Почту берём из ответа, а не из поля ввода: сервер приводит её к
+  // нижнему регистру, и подставлять потом надо ровно то, что он знает.
+  rememberEmail(user.email)
 }
 
 // Почта последнего успешного входа — подставляется в форму входа на этом
@@ -68,6 +113,6 @@ export function lastLoginEmail(): string {
 
 export async function logout(): Promise<void> {
   await api.post('/api/auth/logout')
-  me.value = null
+  setMe(null)
   signedOut.value = true
 }

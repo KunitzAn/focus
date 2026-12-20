@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Fingerprint, RefreshCw } from '@lucide/vue'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { logout, me } from '../lib/auth'
 import {
   listPasskeys,
@@ -74,6 +74,23 @@ async function syncNow() {
   await refreshPending()
 }
 
+// Офлайн синк падает по таймауту, и в поле ошибки оказывается что-то вроде
+// «The user aborted a request» — для меня это не новость, а шум. Пока сети
+// нет, показываем причину по-человечески.
+const online = ref(navigator.onLine)
+const setOnline = () => (online.value = navigator.onLine)
+window.addEventListener('online', setOnline)
+window.addEventListener('offline', setOnline)
+onUnmounted(() => {
+  window.removeEventListener('online', setOnline)
+  window.removeEventListener('offline', setOnline)
+})
+
+const syncMessage = computed(() => {
+  if (!online.value) return 'Нет сети. Всё сохранено на устройстве, отправится само, когда сеть появится.'
+  return lastSyncError.value
+})
+
 // --- Аккаунт -------------------------------------------------------------
 async function signOut() {
   // Локальные данные не стираем: они понадобятся, если войдёт тот же
@@ -128,7 +145,7 @@ async function signOut() {
         <div class="flex items-center gap-2">
           <button
             type="button"
-            :disabled="syncing"
+            :disabled="syncing || !online"
             @click="syncNow"
             class="rounded-xl px-3 py-2 text-sm font-medium text-white bg-accent disabled:opacity-40 flex items-center gap-2"
           >
@@ -138,7 +155,7 @@ async function signOut() {
           <span class="text-sm text-muted">Ждут отправки: {{ pendingCount }}</span>
         </div>
 
-        <p v-if="lastSyncError" class="text-sm text-red-500">{{ lastSyncError }}</p>
+        <p v-if="syncMessage" class="text-sm" :class="online ? 'text-red-500' : 'text-muted'">{{ syncMessage }}</p>
         <p v-else-if="lastSyncReport" class="text-xs text-muted">
           Последний синк: отправлено {{ lastSyncReport.sent }}, принято {{ lastSyncReport.accepted }}, взято с
           сервера {{ lastSyncReport.taken }}.

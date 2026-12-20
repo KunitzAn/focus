@@ -7,7 +7,7 @@ import {
   startRegistration,
 } from '@simplewebauthn/browser'
 import { api } from './api'
-import { authChecked, me, signedOut, type Me } from './auth'
+import { authChecked, setMe, signedOut, type Me } from './auth'
 
 export interface PasskeyInfo {
   id: string
@@ -69,7 +69,7 @@ export async function loginWithPasskey(): Promise<Me> {
   const user = await api.post<Me>('/api/auth/passkey-verify', { response })
   // Сессия уже выдана кукой — обновляем состояние, чтобы экраны не ждали
   // отдельной проверки.
-  me.value = user
+  setMe(user)
   authChecked.value = true
   signedOut.value = false // охрана маршрутов (router.ts) больше не держит на входе
   return user
