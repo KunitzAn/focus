@@ -4,6 +4,7 @@ import { ref, watch } from 'vue'
 import { shiftDate, todayLocalDate } from '../lib/date'
 import type { Task } from '../lib/db'
 import { createTask, deleteTask, updateTask } from '../lib/tasks'
+import { offerUndo } from '../lib/undo'
 
 /**
  * Форма задачи — шторка снизу. Одна и та же для создания и правки: поля
@@ -57,11 +58,16 @@ async function save() {
   emit('close')
 }
 
+/**
+ * Без диалога «точно удалить?»: удаление мягкое (ставится `deletedAt`),
+ * и вернуть строку плашкой проще и быстрее, чем каждый раз подтверждать.
+ */
 async function remove() {
-  if (!props.task) return
-  if (!confirm(`Удалить «${props.task.title}»?`)) return
-  await deleteTask(props.task.id)
+  const task = props.task
+  if (!task) return
+  await deleteTask(task.id)
   emit('close')
+  offerUndo(`«${task.title}» удалена`, () => updateTask(task.id, { deletedAt: null }))
 }
 </script>
 

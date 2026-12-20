@@ -5,7 +5,8 @@ import { useRoute, useRouter } from 'vue-router'
 import TaskRow from '../components/TaskRow.vue'
 import TaskSheet from '../components/TaskSheet.vue'
 import { db, type Task } from '../lib/db'
-import { alive, byDoneDesc, byPosition, markReviewed } from '../lib/tasks'
+import { alive, byDoneDesc, byPosition, markReviewed, updateTask } from '../lib/tasks'
+import { offerUndo } from '../lib/undo'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 type Filter = 'inbox' | 'open' | 'nodate' | 'done'
@@ -59,6 +60,16 @@ const EMPTY_TEXT: Record<Filter, string> = {
   done: 'Пока ничего не сделано.',
 }
 
+/**
+ * Убрать из инбокса — значит «решение принято, пусть лежит в общем
+ * списке». Строка после этого исчезает из «Разобрать», поэтому обязательно
+ * с плашкой: иначе непонятно, куда она делась и как вернуть.
+ */
+async function reviewed(task: Task) {
+  await markReviewed(task.id)
+  offerUndo(`«${task.title}» — в списке «Все»`, () => updateTask(task.id, { inbox: true }))
+}
+
 const sheetOpen = ref(false)
 const editing = ref<Task | null>(null)
 
@@ -105,7 +116,8 @@ function openNew() {
       </div>
 
       <p v-if="filter === 'inbox' && tasks.length" class="text-xs text-muted px-1">
-        Поставь срок и важность — или отметь разобранной, если и так понятно.
+        Что с этим делать? Поставь срок или важность — задача уйдёт отсюда сама. Или просто убери из
+        инбокса: она останется в списке «Все».
       </p>
 
       <div v-if="tasks.length" class="flex flex-col gap-2">
@@ -114,10 +126,10 @@ function openNew() {
           <button
             v-if="filter === 'inbox'"
             type="button"
-            @click="markReviewed(task.id)"
+            @click="reviewed(task)"
             class="self-end text-xs text-muted px-2"
           >
-            Разобрана
+            Убрать из инбокса
           </button>
         </div>
       </div>
