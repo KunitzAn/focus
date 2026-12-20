@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- Без зума: maximum-scale=1 — iOS не зумит при фокусе в поле ввода;
+         щипок и двойной тап гасятся ещё в style.css и main.ts -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f6f9" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111115" />
+
+    <!-- PWA / iOS «На экран Домой» -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <!-- black-translucent: полосу под часами iPhone рисует само приложение
+         (#status-strip ниже). С `default` её рисует система и выбирает цвет
+         один раз при запуске — вечером телефон уходит в тёмную тему,
+         приложение темнеет, а полоса остаётся светлой (грабли fuel) -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Focus" />
+
+    <!-- Сплэш-скрины при холодном запуске PWA на iOS, светлые и тёмные.
+         Генерируются скриптом scripts/generate-splash.mjs. -->
+    <link rel="apple-touch-startup-image" href="/splash/iphone-440x956-3x-light.png" media="screen and (device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-430x932-3x-light.png" media="screen and (device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-402x874-3x-light.png" media="screen and (device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-393x852-3x-light.png" media="screen and (device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-428x926-3x-light.png" media="screen and (device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-390x844-3x-light.png" media="screen and (device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-375x812-3x-light.png" media="screen and (device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-414x896-3x-light.png" media="screen and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-414x896-2x-light.png" media="screen and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: light)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-414x736-3x-light.png" media="screen and (device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-375x667-2x-light.png" media="screen and (device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: light)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-440x956-3x-dark.png" media="screen and (device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-430x932-3x-dark.png" media="screen and (device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-402x874-3x-dark.png" media="screen and (device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-393x852-3x-dark.png" media="screen and (device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-428x926-3x-dark.png" media="screen and (device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-390x844-3x-dark.png" media="screen and (device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-375x812-3x-dark.png" media="screen and (device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-414x896-3x-dark.png" media="screen and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-414x896-2x-dark.png" media="screen and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: dark)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-414x736-3x-dark.png" media="screen and (device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)">
+    <link rel="apple-touch-startup-image" href="/splash/iphone-375x667-2x-dark.png" media="screen and (device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: dark)">
+
+    <!-- Критический CSS: фон сразу в цвет приложения (светлый или тёмный),
+         без белой вспышки до монтирования Vue. -->
+    <style>
+      html, body { background: #f6f6f9; margin: 0; }
+      @media (prefers-color-scheme: dark) {
+        html, body { background: #111115; }
+      }
+      /* Полоса под часами iPhone. Часы в этом режиме всегда белые, поэтому
+         в светлой теме под ними цвет приложения (лаванда → розовый), в
+         тёмной — фон. В браузере и на компьютере высота 0 — полосы нет. */
+      #status-strip {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: env(safe-area-inset-top);
+        z-index: 60;
+        pointer-events: none;
+        background: linear-gradient(90deg, #5b5bd6, #8f6bff);
+      }
+      @media (prefers-color-scheme: dark) {
+        #status-strip { background: #111115; }
+      }
+      #app-loading {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #app-loading img {
+        width: 96px;
+        height: 96px;
+        border-radius: 22px;
+        animation: app-loading-pulse 1.4s ease-in-out infinite;
+      }
+      @keyframes app-loading-pulse {
+        0%, 100% { opacity: 0.55; transform: scale(0.96); }
+        50% { opacity: 1; transform: scale(1); }
+      }
+    </style>
+
+    <title>Focus</title>
+  </head>
+  <body>
+    <div id="status-strip"></div>
+    <div id="app">
+      <!-- Показывается, пока грузится и монтируется Vue-приложение;
+           mount('#app') заменит это содержимое. -->
+      <div id="app-loading">
+        <img src="/apple-touch-icon.png" alt="" aria-hidden="true" />
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
