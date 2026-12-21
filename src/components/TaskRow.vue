@@ -3,6 +3,7 @@ import { Check, GripVertical, Star } from '@lucide/vue'
 import { computed } from 'vue'
 import { isOverdue, relativeDayLabel } from '../lib/date'
 import type { Task } from '../lib/db'
+import { directionTitles } from '../lib/directions'
 import { toggleDone, toggleImportant } from '../lib/tasks'
 
 const props = withDefaults(defineProps<{ task: Task; movable?: boolean; dragging?: boolean }>(), {
@@ -12,6 +13,12 @@ const props = withDefaults(defineProps<{ task: Task; movable?: boolean; dragging
 const emit = defineEmits<{ open: [task: Task]; grab: [task: Task, event: PointerEvent] }>()
 
 const overdue = computed(() => !props.task.doneAt && props.task.dueDate !== null && isOverdue(props.task.dueDate))
+
+// Направление могло быть удалено — тогда подписи просто нет, а связь в
+// задаче остаётся (вдруг направление вернут из удалённых).
+const direction = computed(() =>
+  props.task.directionId ? (directionTitles.value[props.task.directionId] ?? null) : null,
+)
 </script>
 
 <template>
@@ -36,8 +43,12 @@ const overdue = computed(() => !props.task.doneAt && props.task.dueDate !== null
       <span class="block text-sm text-ink truncate" :class="task.doneAt ? 'line-through text-muted' : ''">
         {{ task.title }}
       </span>
-      <span v-if="task.dueDate" class="block text-xs" :class="overdue ? 'text-do' : 'text-muted'">
-        {{ relativeDayLabel(task.dueDate) }}
+      <span v-if="task.dueDate || direction" class="flex items-center gap-1.5 text-xs">
+        <span v-if="task.dueDate" :class="overdue ? 'text-do' : 'text-muted'">
+          {{ relativeDayLabel(task.dueDate) }}
+        </span>
+        <span v-if="task.dueDate && direction" class="text-muted opacity-50">·</span>
+        <span v-if="direction" class="truncate text-direction">{{ direction }}</span>
       </span>
     </button>
 

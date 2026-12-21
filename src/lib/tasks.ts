@@ -37,6 +37,7 @@ export async function createTask(fields: {
   dueDate?: string | null
   important?: boolean
   urgentManual?: boolean | null
+  directionId?: string | null
   inbox?: boolean
 }): Promise<string> {
   const title = fields.title.trim()
@@ -46,7 +47,7 @@ export async function createTask(fields: {
     id: newId(),
     title,
     note: fields.note?.trim() || null,
-    directionId: null, // этап 3
+    directionId: fields.directionId ?? null,
     important: fields.important ?? false,
     dueDate: fields.dueDate ?? null,
     urgentManual: fields.urgentManual ?? null,

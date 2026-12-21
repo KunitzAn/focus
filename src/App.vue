@@ -10,6 +10,8 @@ const route = useRoute()
 // активные вкладки и поля ввода внутри раздела.
 const SECTION_COLOR: Record<string, string> = {
   matrix: 'var(--plan)',
+  directions: 'var(--direction)',
+  direction: 'var(--direction)',
   settings: 'var(--someday)',
 }
 watchEffect(() => {

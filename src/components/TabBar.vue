@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { CalendarCheck, Grid2x2, Settings } from '@lucide/vue'
+import { CalendarCheck, Compass, Grid2x2, Settings } from '@lucide/vue'
 import { RouterLink, useRoute } from 'vue-router'
 
-// Этап 2. Направления добавятся на этапе 3 — см. README «План по этапам».
+// Четыре вкладки — потолок: пятая уже не читается на телефоне.
 const tabs = [
   { to: '/', label: 'Сегодня', icon: CalendarCheck, color: 'var(--indigo)', match: (n: string) => n === 'today' },
   { to: '/matrix', label: 'Матрица', icon: Grid2x2, color: 'var(--plan)', match: (n: string) => n === 'matrix' },
+  { to: '/directions', label: 'Цели', icon: Compass, color: 'var(--direction)', match: (n: string) => n === 'directions' || n === 'direction' },
   { to: '/settings', label: 'Настройки', icon: Settings, color: 'var(--someday)', match: (n: string) => n === 'settings' },
 ]
 const route = useRoute()

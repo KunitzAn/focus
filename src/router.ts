@@ -4,6 +4,8 @@ import { checkSession, me, signedOut } from './lib/auth'
 import { getSyncedUserId } from './lib/sync'
 import LoginView from './views/LoginView.vue'
 import SettingsView from './views/SettingsView.vue'
+import DirectionsView from './views/DirectionsView.vue'
+import DirectionView from './views/DirectionView.vue'
 import MatrixView from './views/MatrixView.vue'
 import TodayView from './views/TodayView.vue'
 
@@ -22,6 +24,10 @@ export const router = createRouter({
     // Матрица заменила плоский список задач — старая ссылка могла
     // остаться в истории браузера или в закладке на телефоне.
     { path: '/tasks', redirect: '/matrix' },
+    { path: '/directions', name: 'directions', component: DirectionsView, meta: { tabBar: true } },
+    // `none` вместо id — задачи без направления: их тоже надо где-то
+    // видеть, иначе теряются
+    { path: '/directions/:id', name: 'direction', component: DirectionView },
     { path: '/settings', name: 'settings', component: SettingsView, meta: { tabBar: true } },
     // не требует сессии для показа — сам логин, страница обязана быть публичной
     { path: '/login', name: 'login', component: LoginView },

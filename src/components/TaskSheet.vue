@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { Star, Trash2, X } from '@lucide/vue'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { shiftDate, todayLocalDate } from '../lib/date'
-import type { Task } from '../lib/db'
+import { db, type Direction, type Task } from '../lib/db'
+import { aliveDirections, byDirectionPosition } from '../lib/directions'
 import { createTask, deleteTask, updateTask } from '../lib/tasks'
 import { offerUndo } from '../lib/undo'
+import { useLiveQuery } from '../lib/useLiveQuery'
 
 /**
  * Форма задачи — шторка снизу. Одна и та же для создания и правки: поля
@@ -13,7 +15,15 @@ import { offerUndo } from '../lib/undo'
  * Правка сохраняется по «Готово», а не на каждое нажатие клавиши: иначе
  * каждая буква — это запись в IndexedDB, `dirty` и дёрганый синк.
  */
-const props = defineProps<{ task: Task | null; open: boolean }>()
+const props = withDefaults(
+  defineProps<{
+    task: Task | null
+    open: boolean
+    /** Экран направления создаёт задачи сразу в нём. */
+    defaultDirectionId?: string | null
+  }>(),
+  { defaultDirectionId: null },
+)
 const emit = defineEmits<{ close: [] }>()
 
 const title = ref('')
@@ -22,6 +32,17 @@ const dueDate = ref('')
 const important = ref(false)
 /** '' — считать из срока; 'yes'/'no' — ручной перебив (urgentManual). */
 const urgency = ref<'' | 'yes' | 'no'>('')
+/** '' — без направления. */
+const directionId = ref('')
+
+// Архивные в выборе не показываем, но если задача уже привязана к
+// архивному — показываем, иначе при сохранении связь молча потерялась бы.
+const allDirections = useLiveQuery<Direction[]>(() => db.directions.toArray(), [])
+const directions = computed(() =>
+  aliveDirections(allDirections.value)
+    .filter((d) => !d.archivedAt || d.id === directionId.value)
+    .sort(byDirectionPosition),
+)
 
 const URGENCY_OPTIONS = [
   { value: '', label: 'По сроку' },
@@ -38,6 +59,7 @@ watch(
     dueDate.value = task?.dueDate ?? ''
     important.value = task?.important ?? false
     urgency.value = task?.urgentManual === null || task?.urgentManual === undefined ? '' : task.urgentManual ? 'yes' : 'no'
+    directionId.value = task ? (task.directionId ?? '') : (props.defaultDirectionId ?? '')
   },
   { immediate: true },
 )
@@ -57,6 +79,7 @@ async function save() {
     dueDate: dueDate.value || null,
     important: important.value,
     urgentManual: urgency.value === '' ? null : urgency.value === 'yes',
+    directionId: directionId.value || null,
   }
   if (props.task) {
     // Разобранной задача становится в момент правки: если её открыли из
@@ -155,6 +178,21 @@ async function remove() {
         type="date"
         class="rounded-2xl bg-card-solid/60 border border-line p-3 text-sm text-ink outline-none focus:ring-2 focus:ring-accent"
       />
+    </div>
+
+    <div class="flex flex-col gap-2">
+      <!-- Направление одно и необязательное — вместо тегов, которые
+           расползаются (README «Направления») -->
+      <span class="text-xs text-muted">Направление</span>
+      <select
+        v-model="directionId"
+        class="rounded-2xl bg-card-solid/60 border border-line p-3 text-sm text-ink outline-none focus:ring-2 focus:ring-accent"
+      >
+        <option value="">Без направления</option>
+        <option v-for="d in directions" :key="d.id" :value="d.id">
+          {{ d.title }}{{ d.archivedAt ? ' (в архиве)' : '' }}
+        </option>
+      </select>
     </div>
 
     <div class="flex flex-col gap-2">
