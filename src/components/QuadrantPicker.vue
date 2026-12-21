@@ -4,10 +4,10 @@ import type { Task } from '../lib/db'
 import { QUADRANTS, quadrantOf, type Quadrant } from '../lib/urgency'
 
 /**
- * Замена перетаскиванию. На iOS в standalone-PWA честного drag нет:
- * HTML5-драг не работает на тач-событиях, а самодельный на долгом нажатии
- * дерётся с системным «Скопировать / Поделиться». Два тапа по сетке 2×2
- * делают то же самое и всегда срабатывают.
+ * Второй путь к тому же, что делает перетаскивание (useDragToQuadrant.ts):
+ * короткий тап по ручке карточки открывает этот выбор. Нужен не только для
+ * доступности — тащить карточку через весь экран в дальний квадрант долго,
+ * а тапнуть быстро.
  */
 const props = defineProps<{ task: Task | null; urgentDays: number }>()
 const emit = defineEmits<{ pick: [quadrant: Quadrant]; close: [] }>()

@@ -9,6 +9,7 @@ import { urgentDays } from '../lib/settings'
 import { alive, byDoneDesc, byPosition, markReviewed, moveToQuadrant, updateTask } from '../lib/tasks'
 import { offerUndo } from '../lib/undo'
 import { QUADRANTS, quadrantOf, type Quadrant } from '../lib/urgency'
+import { useDragToQuadrant } from '../lib/useDragToQuadrant'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 /**
@@ -50,16 +51,31 @@ async function reviewed(task: Task) {
 }
 
 // --- перемещение ---------------------------------------------------------
+/**
+ * Два пути в одну и ту же операцию: тащить карточку за ручку или
+ * коротко тапнуть по ручке и выбрать квадрант списком. Второй нужен не
+ * только «на всякий случай» — тащить через весь экран в дальний квадрант
+ * долго, а тапнуть быстро.
+ */
 const moving = ref<Task | null>(null)
 
-async function pick(quadrant: Quadrant) {
-  const task = moving.value
-  moving.value = null
-  if (!task) return
+async function move(task: Task, quadrant: Quadrant) {
+  if (quadrantOf(task, urgentDays.value) === quadrant) return // не сдвинулась
   const before = { important: task.important, urgentManual: task.urgentManual, inbox: task.inbox }
   await moveToQuadrant(task, quadrant, urgentDays.value)
   const title = QUADRANTS.find((q) => q.key === quadrant)?.title ?? ''
   offerUndo(`«${task.title}» → ${title}`, () => updateTask(task.id, before))
+}
+
+const { dragging, over, point, startDrag } = useDragToQuadrant({
+  onDrop: (task, quadrant) => void move(task, quadrant),
+  onTap: (task) => (moving.value = task),
+})
+
+async function pick(quadrant: Quadrant) {
+  const task = moving.value
+  moving.value = null
+  if (task) await move(task, quadrant)
 }
 
 // --- форма ---------------------------------------------------------------
@@ -102,14 +118,34 @@ function openNew() {
           уйдёт в «Когда-нибудь».
         </p>
         <div v-for="task in inbox" :key="task.id" class="flex flex-col gap-1">
-          <TaskRow :task="task" movable @open="openTask" @move="moving = task" />
+          <TaskRow
+            :task="task"
+            movable
+            :dragging="dragging?.id === task.id"
+            @open="openTask"
+            @grab="startDrag"
+          />
           <button type="button" @click="reviewed(task)" class="self-end text-xs text-muted px-2">
             Убрать из инбокса
           </button>
         </div>
       </section>
 
-      <section v-for="q in QUADRANTS" :key="q.key" class="flex flex-col gap-2">
+      <!-- data-quadrant: по нему useDragToQuadrant находит зону под пальцем
+           через elementFromPoint. min-h, чтобы в пустой квадрант было куда
+           целиться -->
+      <section
+        v-for="q in QUADRANTS"
+        :key="q.key"
+        :data-quadrant="q.key"
+        class="flex flex-col gap-2 rounded-2xl p-2 -mx-2 border border-transparent transition-colors min-h-24"
+        :class="over === q.key ? 'border-dashed' : ''"
+        :style="
+          over === q.key
+            ? { borderColor: q.color, backgroundColor: `color-mix(in srgb, ${q.color} 10%, transparent)` }
+            : undefined
+        "
+      >
         <header class="flex items-baseline gap-2 px-1">
           <h2 class="text-sm font-semibold" :style="{ color: q.color }">{{ q.title }}</h2>
           <span class="text-xs text-muted">{{ q.hint }}</span>
@@ -130,10 +166,13 @@ function openNew() {
           :key="task.id"
           :task="task"
           movable
+          :dragging="dragging?.id === task.id"
           @open="openTask"
-          @move="moving = task"
+          @grab="startDrag"
         />
-        <p v-if="!byQuadrant[q.key].length" class="text-xs text-muted px-1 py-1">Пусто</p>
+        <p v-if="!byQuadrant[q.key].length" class="text-xs text-muted px-1 py-1">
+          {{ dragging ? 'Перетащи сюда' : 'Пусто' }}
+        </p>
       </section>
 
       <details v-if="done.length" class="glass rounded-2xl p-3">
@@ -142,6 +181,17 @@ function openNew() {
           <TaskRow v-for="task in done" :key="task.id" :task="task" @open="openTask" />
         </div>
       </details>
+    </div>
+
+    <!-- «Призрак» под пальцем. pointer-events-none обязателен: иначе он сам
+         оказывался бы под курсором в elementFromPoint, и квадрант под ним
+         никогда бы не находился -->
+    <div
+      v-if="dragging"
+      class="fixed z-50 pointer-events-none -translate-x-1/2 -translate-y-1/2 max-w-[70vw] rounded-xl bg-card-solid border border-line shadow-lg px-3 py-2 text-sm text-ink truncate"
+      :style="{ left: `${point.x}px`, top: `${point.y}px` }"
+    >
+      {{ dragging.title }}
     </div>
 
     <QuadrantPicker :task="moving" :urgent-days="urgentDays" @pick="pick" @close="moving = null" />

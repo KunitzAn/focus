@@ -1,18 +1,24 @@
 <script setup lang="ts">
-import { Check, Move, Star } from '@lucide/vue'
+import { Check, GripVertical, Star } from '@lucide/vue'
 import { computed } from 'vue'
 import { isOverdue, relativeDayLabel } from '../lib/date'
 import type { Task } from '../lib/db'
 import { toggleDone, toggleImportant } from '../lib/tasks'
 
-const props = withDefaults(defineProps<{ task: Task; movable?: boolean }>(), { movable: false })
-const emit = defineEmits<{ open: [task: Task]; move: [task: Task] }>()
+const props = withDefaults(defineProps<{ task: Task; movable?: boolean; dragging?: boolean }>(), {
+  movable: false,
+  dragging: false,
+})
+const emit = defineEmits<{ open: [task: Task]; grab: [task: Task, event: PointerEvent] }>()
 
 const overdue = computed(() => !props.task.doneAt && props.task.dueDate !== null && isOverdue(props.task.dueDate))
 </script>
 
 <template>
-  <div class="glass rounded-2xl p-3 flex items-center gap-3">
+  <div
+    class="glass rounded-2xl p-3 flex items-center gap-3 transition-opacity"
+    :class="dragging ? 'opacity-35' : ''"
+  >
     <button
       type="button"
       :aria-label="task.doneAt ? `Вернуть: ${task.title}` : `Выполнено: ${task.title}`"
@@ -35,16 +41,20 @@ const overdue = computed(() => !props.task.doneAt && props.task.dueDate !== null
       </span>
     </button>
 
-    <!-- Вместо перетаскивания: на iOS в PWA drag не работает, см.
-         QuadrantPicker.vue -->
+    <!-- Ручка перетаскивания. Тащим только за неё: иначе пришлось бы
+         отличать «тащу» от «листаю», а долгое нажатие на iOS дерётся с
+         системным «Скопировать». touch-action: none — чтобы жест по ручке
+         не прокручивал страницу. Короткий тап по ней открывает выбор
+         квадранта списком (useDragToQuadrant.ts). -->
     <button
       v-if="movable"
       type="button"
       :aria-label="`Переместить: ${task.title}`"
-      @click="emit('move', task)"
-      class="shrink-0 p-1 text-muted opacity-60"
+      @pointerdown="emit('grab', task, $event)"
+      @contextmenu.prevent
+      class="shrink-0 p-1 text-muted opacity-60 cursor-grab select-none touch-none [-webkit-touch-callout:none]"
     >
-      <Move :size="16" />
+      <GripVertical :size="18" />
     </button>
 
     <button
