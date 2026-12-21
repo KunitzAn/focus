@@ -6,7 +6,7 @@ import TaskRow from '../components/TaskRow.vue'
 import TaskSheet from '../components/TaskSheet.vue'
 import { isOverdue, todayLocalDate } from '../lib/date'
 import { db, type Task } from '../lib/db'
-import { addToInbox, alive, byDoneDesc, byPosition, moveToToday } from '../lib/tasks'
+import { addToInbox, alive, byDoneDesc, byDue, moveToToday } from '../lib/tasks'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 /**
@@ -20,10 +20,16 @@ const open = computed(() => alive(all.value).filter((t) => !t.doneAt))
 
 const today = todayLocalDate()
 
-const overdue = computed(() => open.value.filter((t) => t.dueDate && isOverdue(t.dueDate)).sort(byPosition))
-const dueToday = computed(() => open.value.filter((t) => t.dueDate === today).sort(byPosition))
+// Взятое в работу — над всем остальным: это то, что уже начато, и бросать
+// его хуже, чем не начинать. Задачи отсюда не повторяются ниже, иначе одна
+// и та же карточка висела бы на экране дважды.
+const doing = computed(() => open.value.filter((t) => t.startedAt).sort(byDue))
+const rest = computed(() => open.value.filter((t) => !t.startedAt))
+
+const overdue = computed(() => rest.value.filter((t) => t.dueDate && isOverdue(t.dueDate)).sort(byDue))
+const dueToday = computed(() => rest.value.filter((t) => t.dueDate === today).sort(byDue))
 const importantNoDate = computed(() =>
-  open.value.filter((t) => t.important && !t.dueDate && !t.inbox).sort(byPosition),
+  rest.value.filter((t) => t.important && !t.dueDate && !t.inbox).sort(byDue),
 )
 const inboxCount = computed(() => open.value.filter((t) => t.inbox).length)
 
@@ -36,8 +42,20 @@ const doneToday = computed(() =>
 )
 
 const empty = computed(
-  () => !overdue.value.length && !dueToday.value.length && !importantNoDate.value.length,
+  () =>
+    !doing.value.length &&
+    !overdue.value.length &&
+    !dueToday.value.length &&
+    !importantNoDate.value.length,
 )
+
+/**
+ * Больше трёх дел «в работе» одновременно — это не работа, а метание.
+ * Предупреждение тут по той же причине, по которой матрица сама считает
+ * срочность: статус, который никто не снимает, через месяц перестаёт
+ * что-либо значить.
+ */
+const DOING_LIMIT = 3
 
 // --- захват ---------------------------------------------------------------
 const draft = ref('')
@@ -99,6 +117,14 @@ function openNew() {
         <span class="flex-1">В инбоксе: {{ inboxCount }}</span>
         <span class="text-xs text-accent">Разобрать</span>
       </RouterLink>
+
+      <section v-if="doing.length" class="flex flex-col gap-2">
+        <h2 class="text-xs font-semibold text-doing px-1">В работе</h2>
+        <TaskRow v-for="task in doing" :key="task.id" :task="task" @open="openTask" />
+        <p v-if="doing.length > DOING_LIMIT" class="text-xs text-muted px-1">
+          Взято сразу {{ doing.length }}. Что-то из этого стоит отложить — закончится быстрее.
+        </p>
+      </section>
 
       <section v-if="overdue.length" class="flex flex-col gap-2">
         <h2 class="text-xs font-semibold text-do px-1">Просрочено</h2>

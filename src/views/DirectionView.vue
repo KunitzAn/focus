@@ -8,7 +8,7 @@ import TaskSheet from '../components/TaskSheet.vue'
 import { relativeDayLabel } from '../lib/date'
 import { db, type Direction, type Task } from '../lib/db'
 import { aliveDirections, directionStats, STALE_WEEKS } from '../lib/directions'
-import { alive, byDoneDesc, byPosition } from '../lib/tasks'
+import { alive, byDoneDesc, byDue } from '../lib/tasks'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 /**
@@ -29,7 +29,7 @@ const direction = computed(
 const mine = computed(() =>
   alive(allTasks.value).filter((t) => (loose.value ? !t.directionId : t.directionId === id.value)),
 )
-const open = computed(() => mine.value.filter((t) => !t.doneAt).sort(byPosition))
+const open = computed(() => mine.value.filter((t) => !t.doneAt).sort(byDue))
 const done = computed(() => mine.value.filter((t) => t.doneAt).sort(byDoneDesc))
 const stats = computed(() => directionStats(mine.value))
 

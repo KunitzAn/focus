@@ -13,6 +13,7 @@ function task(fields: Partial<Task> = {}): Task {
     important: false,
     dueDate: null,
     urgentManual: null,
+    startedAt: null,
     doneAt: null,
     inbox: false,
     position: 0,

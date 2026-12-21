@@ -146,6 +146,12 @@ export const tasks = pgTable(
      * горит», хотя дата близко. null (обычный случай) — считаем из dueDate.
      */
     urgentManual: boolean('urgent_manual'),
+    /**
+     * «Сейчас в работе»: отметка времени, а не флажок. Дата даёт то, чего
+     * флажок не даёт, — «взялась четыре дня назад», то есть видно начатое и
+     * брошенное (README «В работе»).
+     */
+    startedAt: timestamp('started_at', { withTimezone: true }),
     doneAt: timestamp('done_at', { withTimezone: true }),
     /** Ещё не разобрана: прилетела в инбокс одним полем, без важности и даты. */
     inbox: boolean('inbox').notNull().default(true),

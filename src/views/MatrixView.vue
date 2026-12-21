@@ -1,12 +1,21 @@
 <script setup lang="ts">
-import { Inbox, Plus, TriangleAlert } from '@lucide/vue'
+import { Inbox, Play, Plus, TriangleAlert } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import QuadrantPicker from '../components/QuadrantPicker.vue'
 import TaskRow from '../components/TaskRow.vue'
 import TaskSheet from '../components/TaskSheet.vue'
 import { db, type Task } from '../lib/db'
 import { urgentDays } from '../lib/settings'
-import { alive, byDoneDesc, byPosition, markReviewed, moveToQuadrant, updateTask } from '../lib/tasks'
+import {
+  alive,
+  byDoneDesc,
+  byDue,
+  markReviewed,
+  moveToQuadrant,
+  positionForDrop,
+  reorderTask,
+  updateTask,
+} from '../lib/tasks'
 import { offerUndo } from '../lib/undo'
 import { QUADRANTS, quadrantOf, type Quadrant } from '../lib/urgency'
 import { useDragToQuadrant } from '../lib/useDragToQuadrant'
@@ -22,19 +31,38 @@ import { useLiveQuery } from '../lib/useLiveQuery'
  * одном из них.
  */
 const all = useLiveQuery<Task[]>(() => db.tasks.toArray(), [])
-const open = computed(() => alive(all.value).filter((t) => !t.doneAt))
+const openTasks = computed(() => alive(all.value).filter((t) => !t.doneAt))
 
-const inbox = computed(() => open.value.filter((t) => t.inbox).sort(byPosition))
+/**
+ * Фильтр «в работе»: оставляет только начатое. Нужен, чтобы ответить на
+ * вопрос «что у меня сейчас на руках» — без него начатое размазано по
+ * четырём квадрантам.
+ */
+const onlyDoing = ref(false)
+const doingCount = computed(() => openTasks.value.filter((t) => t.startedAt).length)
+const shown = computed(() => (onlyDoing.value ? openTasks.value.filter((t) => t.startedAt) : openTasks.value))
+
+const inbox = computed(() => shown.value.filter((t) => t.inbox).sort(byDue))
 
 const byQuadrant = computed(() => {
   const groups: Record<Quadrant, Task[]> = { do: [], plan: [], unload: [], someday: [] }
-  for (const task of open.value) {
+  for (const task of shown.value) {
     if (task.inbox) continue // ещё не разобрана — не наше дело
     groups[quadrantOf(task, urgentDays.value)].push(task)
   }
-  for (const key of Object.keys(groups) as Quadrant[]) groups[key].sort(byPosition)
+  for (const key of Object.keys(groups) as Quadrant[]) groups[key].sort(byDue)
   return groups
 })
+
+/**
+ * Что рисуем в квадранте во время перетаскивания: ту же карточку, что висит
+ * под пальцем, из списка убираем. Иначе она считалась бы собственным
+ * соседом, и полоска «встанет сюда» показывала бы не то место.
+ */
+function rows(quadrant: Quadrant): Task[] {
+  const list = byQuadrant.value[quadrant]
+  return dragging.value ? list.filter((t) => t.id !== dragging.value!.id) : list
+}
 
 /**
  * Больше пяти горящих важных дел — это уже не план, а аврал: подсвечиваем,
@@ -59,16 +87,41 @@ async function reviewed(task: Task) {
  */
 const moving = ref<Task | null>(null)
 
-async function move(task: Task, quadrant: Quadrant) {
-  if (quadrantOf(task, urgentDays.value) === quadrant) return // не сдвинулась
-  const before = { important: task.important, urgentManual: task.urgentManual, inbox: task.inbox }
-  await moveToQuadrant(task, quadrant, urgentDays.value)
+/**
+ * Бросили карточку. Два разных случая в одном жесте:
+ *
+ * — в другой квадрант: меняем важность и срочность, заодно ставим позицию
+ *   по месту, куда бросили;
+ * — в свой же квадрант: это перестановка внутри блока, трогаем только
+ *   позицию. Отменять её плашкой не предлагаем — вернуть перетаскиванием
+ *   быстрее, чем прочитать предложение.
+ */
+async function drop(task: Task, quadrant: Quadrant, index: number) {
+  const from = quadrantOf(task, urgentDays.value)
+  if (from === quadrant) {
+    await reorderTask(task, byQuadrant.value[quadrant], index)
+    return
+  }
+  const before = {
+    important: task.important,
+    urgentManual: task.urgentManual,
+    inbox: task.inbox,
+    position: task.position,
+  }
+  const position = positionForDrop(task, byQuadrant.value[quadrant], index)
+  await moveToQuadrant(task, quadrant, urgentDays.value, position)
   const title = QUADRANTS.find((q) => q.key === quadrant)?.title ?? ''
   offerUndo(`«${task.title}» → ${title}`, () => updateTask(task.id, before))
 }
 
-const { dragging, over, point, startDrag } = useDragToQuadrant({
-  onDrop: (task, quadrant) => void move(task, quadrant),
+/** Выбор квадранта списком (короткий тап по ручке) — место не задаёт. */
+async function move(task: Task, quadrant: Quadrant) {
+  if (quadrantOf(task, urgentDays.value) === quadrant) return // не сдвинулась
+  await drop(task, quadrant, byQuadrant.value[quadrant].length)
+}
+
+const { dragging, over, overIndex, point, startDrag } = useDragToQuadrant({
+  onDrop: (task, quadrant, index) => void drop(task, quadrant, index),
   onTap: (task) => (moving.value = task),
 })
 
@@ -107,6 +160,20 @@ function openNew() {
           <Plus :size="20" />
         </button>
       </header>
+
+      <!-- Фильтр показываем, только когда есть что фильтровать: пустая
+           кнопка «В работе — 0» каждый день мозолила бы глаза -->
+      <button
+        v-if="doingCount || onlyDoing"
+        type="button"
+        @click="onlyDoing = !onlyDoing"
+        class="self-start rounded-xl border px-3 py-2 text-xs flex items-center gap-1.5"
+        :class="onlyDoing ? 'border-transparent text-doing' : 'border-line text-muted'"
+        :style="onlyDoing ? { backgroundColor: 'color-mix(in srgb, var(--doing) 12%, transparent)' } : undefined"
+      >
+        <Play :size="13" :fill="onlyDoing ? 'currentColor' : 'none'" />
+        {{ onlyDoing ? 'Только в работе' : `В работе — ${doingCount}` }}
+      </button>
 
       <section v-if="inbox.length" class="glass rounded-2xl p-3 flex flex-col gap-2">
         <h2 class="text-sm font-semibold text-ink flex items-center gap-2">
@@ -161,16 +228,24 @@ function openNew() {
           Это уже не план, а аврал. Что-то стоит перенести или отменить.
         </p>
 
-        <TaskRow
-          v-for="task in byQuadrant[q.key]"
-          :key="task.id"
-          :task="task"
-          movable
-          :dragging="dragging?.id === task.id"
-          @open="openTask"
-          @grab="startDrag"
+        <!-- Полоска «встанет сюда»: карточку из списка на время жеста
+             убираем, вместо неё едет полоска — так видно место, а не только
+             квадрант. Индексы те же, что считает useDragToQuadrant -->
+        <template v-for="(task, i) in rows(q.key)" :key="task.id">
+          <div
+            v-if="over === q.key && overIndex === i"
+            class="h-0.5 rounded-full"
+            :style="{ backgroundColor: q.color }"
+          />
+          <TaskRow :task="task" movable @open="openTask" @grab="startDrag" />
+        </template>
+        <div
+          v-if="over === q.key && overIndex >= rows(q.key).length && rows(q.key).length"
+          class="h-0.5 rounded-full"
+          :style="{ backgroundColor: q.color }"
         />
-        <p v-if="!byQuadrant[q.key].length" class="text-xs text-muted px-1 py-1">
+
+        <p v-if="!rows(q.key).length" class="text-xs text-muted px-1 py-1">
           {{ dragging ? 'Перетащи сюда' : 'Пусто' }}
         </p>
       </section>

@@ -51,6 +51,7 @@ export async function createTask(fields: {
     important: fields.important ?? false,
     dueDate: fields.dueDate ?? null,
     urgentManual: fields.urgentManual ?? null,
+    startedAt: null,
     doneAt: null,
     inbox: fields.inbox ?? false,
     position: topPosition(),
@@ -71,8 +72,32 @@ export async function updateTask(id: string, patch: Partial<Omit<Task, 'id' | 'd
   void runSync()
 }
 
+/**
+ * Закрыли — значит уже не «в работе»: иначе сделанные задачи навсегда
+ * оставались бы в этом статусе и засоряли бы и фильтр, и счётчик.
+ */
 export async function toggleDone(task: Task): Promise<void> {
-  await updateTask(task.id, { doneAt: task.doneAt ? null : now() })
+  const done = task.doneAt ? null : now()
+  await updateTask(task.id, { doneAt: done, ...(done ? { startedAt: null } : {}) })
+}
+
+/**
+ * «Сейчас этим занимаюсь». Храним момент, а не флажок, — по нему видно,
+ * сколько задача уже в работе (`daysInWork`), то есть что начато и брошено.
+ *
+ * Взялись за дело — значит разобрали: задача не может одновременно быть в
+ * работе и лежать в инбоксе нетронутой.
+ */
+export async function toggleStarted(task: Task): Promise<void> {
+  const started = task.startedAt ? null : now()
+  await updateTask(task.id, { startedAt: started, ...(started ? { inbox: false } : {}) })
+}
+
+/** Сколько дней задача в работе; 0 — взялись сегодня. */
+export function daysInWork(startedAt: string, now = new Date()): number {
+  const start = new Date(startedAt)
+  const days = Math.floor((now.getTime() - start.getTime()) / 86_400_000)
+  return days > 0 ? days : 0
 }
 
 export async function toggleImportant(task: Task): Promise<void> {
@@ -96,6 +121,8 @@ export async function moveToQuadrant(
   task: Task,
   quadrant: Quadrant,
   urgentDays = DEFAULT_URGENT_DAYS,
+  /** Куда именно внутри квадранта — если бросили между карточками. */
+  position?: number,
 ): Promise<void> {
   const important = quadrant === 'do' || quadrant === 'plan'
   const wantUrgent = quadrant === 'do' || quadrant === 'unload'
@@ -104,6 +131,7 @@ export async function moveToQuadrant(
     urgentManual: urgentManualFor(task, wantUrgent, urgentDays),
     // Разложили по матрице — значит разобрали.
     inbox: false,
+    ...(position === undefined ? {} : { position }),
   })
 }
 
@@ -132,6 +160,63 @@ export function alive(tasks: Task[]): Task[] {
  */
 export function byPosition(a: Task, b: Task): number {
   return a.position - b.position || a.createdAt.localeCompare(b.createdAt)
+}
+
+/**
+ * Порядок открытых задач в любом списке: сначала те, у кого есть срок, —
+ * по дате, ближайший сверху; потом всё остальное — ручным порядком.
+ *
+ * Почему именно так: срок — единственное, что в задаче объективно, и
+ * держать его в голове, листая список, не нужно. Обратная сторона — внутри
+ * группы со сроком ручная перестановка ничего не решает: там порядок задаёт
+ * дата, а `position` остаётся только разделителем задач на один и тот же
+ * день. Руками переставляются задачи без срока (см. `positionForDrop`).
+ */
+export function byDue(a: Task, b: Task): number {
+  if (a.dueDate !== b.dueDate) {
+    if (a.dueDate === null) return 1
+    if (b.dueDate === null) return -1
+    return a.dueDate.localeCompare(b.dueDate)
+  }
+  return byPosition(a, b)
+}
+
+/**
+ * Куда поставить позицию задачи, которую бросили на место `index` в списке
+ * `siblings` (тот же список, что на экране, но без самой перетаскиваемой
+ * задачи). Чистая функция — её и тестируем.
+ *
+ * Соседей берём не как попало, а внутри своей группы сортировки: у задачи
+ * без срока соседями могут быть только такие же бессрочные. Иначе середина
+ * между позициями задачи со сроком и без него дала бы число, не связанное с
+ * порядком бессрочных, и карточка прыгнула бы не туда.
+ *
+ * Дробная середина, а не перенумерация списка: перенумеровать — значит
+ * пометить dirty все соседние строки и погнать их в синк на каждое
+ * перетаскивание.
+ */
+export function positionForDrop(task: Task, siblings: Task[], index: number): number {
+  const sameGroup = (t: Task) => (task.dueDate === null) === (t.dueDate === null)
+  const group = siblings.filter(sameGroup)
+  // Сколько «своих» стоит выше места, куда бросили.
+  const above = siblings.slice(0, index).filter(sameGroup).length
+  const prev = group[above - 1]
+  const next = group[above]
+  if (prev && next) return (prev.position + next.position) / 2
+  if (next) return next.position - 1
+  if (prev) return prev.position + 1
+  return task.position
+}
+
+/**
+ * Переставить задачу внутри блока. `list` — список как на экране, вместе с
+ * самой задачей; `index` — место среди остальных.
+ */
+export async function reorderTask(task: Task, list: Task[], index: number): Promise<void> {
+  const siblings = list.filter((t) => t.id !== task.id)
+  const position = positionForDrop(task, siblings, index)
+  if (position === task.position) return
+  await updateTask(task.id, { position })
 }
 
 /** Сделанные — свежие сверху. */

@@ -20,6 +20,10 @@ import type { Quadrant } from './urgency'
  * Короткий тап по ручке, без движения, — это не драг: открываем выбор
  * квадранта списком. Так остаётся путь для тех, кому тащить неудобно, и
  * для доступности.
+ *
+ * Жест решает сразу две задачи: в какой квадрант положить и на какое место
+ * внутри него. Поэтому вместе с квадрантом считаем `overIndex` — номер
+ * места среди карточек этого квадранта, куда встанет задача.
  */
 
 /** Сдвиг, после которого жест считается перетаскиванием, а не тапом. */
@@ -29,13 +33,19 @@ const EDGE_PX = 96
 const SCROLL_STEP_PX = 14
 
 export function useDragToQuadrant(options: {
-  onDrop: (task: Task, quadrant: Quadrant) => void
+  onDrop: (task: Task, quadrant: Quadrant, index: number) => void
   onTap: (task: Task) => void
 }) {
   /** Задача под пальцем; null — ничего не тащим. */
   const dragging = ref<Task | null>(null)
   /** Квадрант, над которым сейчас палец, — его подсвечиваем. */
   const over = ref<Quadrant | null>(null)
+  /**
+   * Место внутри этого квадранта: перед какой по счёту карточкой (не считая
+   * саму перетаскиваемую) встанет задача. По нему рисуем полоску-разделитель
+   * и считаем новую позицию.
+   */
+  const overIndex = ref(0)
   /** Куда рисовать «призрак» карточки. */
   const point = ref({ x: 0, y: 0 })
 
@@ -57,6 +67,34 @@ export function useDragToQuadrant(options: {
     return (holder?.dataset.quadrant as Quadrant | undefined) ?? null
   }
 
+  /**
+   * На какое место внутри квадранта встанет карточка. Считаем по середине
+   * каждой соседней карточки: палец выше середины — встаём перед ней.
+   * Саму перетаскиваемую карточку пропускаем, иначе она считалась бы
+   * собственным соседом и номер места сбивался бы на единицу.
+   *
+   * Координаты берём живьём (`getBoundingClientRect` на каждое движение) по
+   * той же причине, что и квадрант: список едет под пальцем.
+   */
+  function indexAt(quadrant: Quadrant, y: number): number {
+    const holder = document.querySelector<HTMLElement>(`[data-quadrant="${quadrant}"]`)
+    if (!holder) return 0
+    const cards = [...holder.querySelectorAll<HTMLElement>('[data-task-id]')].filter(
+      (el) => el.dataset.taskId !== candidate?.id,
+    )
+    for (let i = 0; i < cards.length; i++) {
+      const box = cards[i]!.getBoundingClientRect()
+      if (y < box.top + box.height / 2) return i
+    }
+    return cards.length
+  }
+
+  function updateTarget(x: number, y: number) {
+    const quadrant = quadrantAt(x, y)
+    over.value = quadrant
+    overIndex.value = quadrant ? indexAt(quadrant, y) : 0
+  }
+
   function autoScroll(y: number) {
     stopAutoScroll()
     const up = y < EDGE_PX
@@ -66,7 +104,7 @@ export function useDragToQuadrant(options: {
     // неподвижно, а список всё равно должен ехать.
     scrollTimer = setInterval(() => {
       window.scrollBy(0, up ? -SCROLL_STEP_PX : SCROLL_STEP_PX)
-      over.value = quadrantAt(point.value.x, point.value.y)
+      updateTarget(point.value.x, point.value.y)
     }, 16)
   }
 
@@ -84,7 +122,7 @@ export function useDragToQuadrant(options: {
       dragging.value = candidate
     }
     e.preventDefault()
-    over.value = quadrantAt(e.clientX, e.clientY)
+    updateTarget(e.clientX, e.clientY)
     autoScroll(e.clientY)
   }
 
@@ -92,11 +130,12 @@ export function useDragToQuadrant(options: {
     if (e.pointerId !== pointerId) return
     const task = candidate
     const target = over.value
+    const index = overIndex.value
     const wasDrag = moved
     finish()
     if (!task) return
     if (!wasDrag) options.onTap(task)
-    else if (target) options.onDrop(task, target)
+    else if (target) options.onDrop(task, target, index)
     // Отпустили мимо квадрантов — ничего не меняем.
   }
 
@@ -115,6 +154,7 @@ export function useDragToQuadrant(options: {
     moved = false
     dragging.value = null
     over.value = null
+    overIndex.value = 0
   }
 
   /** Вешается на ручку карточки: `@pointerdown="startDrag(task, $event)"`. */
@@ -137,5 +177,5 @@ export function useDragToQuadrant(options: {
   // переживут компонент.
   onScopeDispose(finish)
 
-  return { dragging, over, point, startDrag }
+  return { dragging, over, overIndex, point, startDrag }
 }

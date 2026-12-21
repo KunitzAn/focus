@@ -26,6 +26,8 @@ interface WireTask {
   dueDate: string | null
   /** null — срочность считаем из dueDate; true/false — ручной перебив. */
   urgentManual: boolean | null
+  /** Момент «взялась за дело»; null — не в работе. */
+  startedAt: string | null
   doneAt: string | null
   inbox: boolean
   position: number
@@ -134,6 +136,7 @@ function wireTask(t: typeof tasks.$inferSelect) {
     important: t.important,
     dueDate: t.dueDate,
     urgentManual: t.urgentManual,
+    startedAt: t.startedAt?.toISOString() ?? null,
     doneAt: t.doneAt?.toISOString() ?? null,
     inbox: t.inbox,
     position: t.position,
@@ -322,6 +325,7 @@ async function upsertTasks(db: Db, userId: number, rows: WireTask[]): Promise<st
         important: t.important,
         dueDate: t.dueDate,
         urgentManual: t.urgentManual,
+        startedAt: t.startedAt ? new Date(t.startedAt) : null,
         doneAt: t.doneAt ? new Date(t.doneAt) : null,
         inbox: t.inbox,
         position: t.position,
@@ -342,6 +346,7 @@ async function upsertTasks(db: Db, userId: number, rows: WireTask[]): Promise<st
         important: sql`excluded.important`,
         dueDate: sql`excluded.due_date`,
         urgentManual: sql`excluded.urgent_manual`,
+        startedAt: sql`excluded.started_at`,
         doneAt: sql`excluded.done_at`,
         inbox: sql`excluded.inbox`,
         position: sql`excluded.position`,
