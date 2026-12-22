@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { Inbox, Plus } from '@lucide/vue'
+import { vAutoAnimate } from '@formkit/auto-animate/vue'
+import { ArrowRight, Inbox, Plus } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import TaskRow from '../components/TaskRow.vue'
 import TaskSheet from '../components/TaskSheet.vue'
-import { isOverdue, todayLocalDate } from '../lib/date'
+import { capitalizeFirst, formatDateWithWeekday, isOverdue, todayLocalDate } from '../lib/date'
 import { db, type Task } from '../lib/db'
 import { addToInbox, alive, byDoneDesc, byDue, moveToToday } from '../lib/tasks'
 import { useLiveQuery } from '../lib/useLiveQuery'
@@ -57,6 +58,25 @@ const empty = computed(
  */
 const DOING_LIMIT = 3
 
+const todayLabel = computed(() => capitalizeFirst(formatDateWithWeekday(today)))
+
+/**
+ * Полоска прогресса дня: сделано из того, что на сегодня вообще было.
+ * Считаем от задач этого экрана, а не от всей базы, — иначе «3 из 140»
+ * никогда не сдвинется и будет только расстраивать.
+ */
+const dayTotal = computed(
+  () =>
+    doneToday.value.length +
+    doing.value.length +
+    overdue.value.length +
+    dueToday.value.length +
+    importantNoDate.value.length,
+)
+const dayProgress = computed(() =>
+  dayTotal.value ? Math.round((doneToday.value.length / dayTotal.value) * 100) : 0,
+)
+
 // --- захват ---------------------------------------------------------------
 const draft = ref('')
 
@@ -88,70 +108,115 @@ function openNew() {
   <main class="min-h-dvh pb-24 px-4 pt-[env(safe-area-inset-top)] bg-bg">
     <div class="mx-auto max-w-md flex flex-col gap-4">
       <header class="pt-5 flex items-center gap-3">
-        <h1 class="flex-1 text-2xl font-bold text-ink">Сегодня</h1>
+        <div class="flex-1 min-w-0">
+          <p class="label-section text-muted">{{ todayLabel }}</p>
+          <h1 class="mt-0.5 text-[1.75rem] font-bold tracking-tight text-ink leading-none">Сегодня</h1>
+        </div>
         <button
           type="button"
           aria-label="Новая задача"
           @click="openNew"
-          class="shrink-0 w-10 h-10 rounded-2xl grid place-items-center text-white bg-accent"
+          class="shrink-0 w-11 h-11 rounded-2xl grid place-items-center text-white bg-accent pressable"
+          :style="{ boxShadow: '0 8px 20px -6px color-mix(in srgb, var(--accent) 60%, transparent)' }"
         >
-          <Plus :size="20" />
+          <Plus :size="20" :stroke-width="2.5" />
         </button>
       </header>
 
-      <input
-        v-model="draft"
-        type="text"
-        placeholder="Кинуть мысль в инбокс"
-        enterkeyhint="done"
-        @keyup.enter="capture"
-        class="rounded-2xl glass p-3 text-sm text-ink outline-none focus:ring-2 focus:ring-accent"
-      />
+      <!-- Полоска дня. Показываем, только когда уже что-то закрыто: пустая
+           полоска с утра — это упрёк, а не польза -->
+      <div v-if="doneToday.length" class="flex items-center gap-2.5 px-1">
+        <div class="flex-1 h-1.5 rounded-full overflow-hidden bg-line">
+          <div
+            class="h-full rounded-full transition-[width] duration-500"
+            :style="{ width: `${dayProgress}%`, backgroundColor: 'var(--done)' }"
+          />
+        </div>
+        <span class="text-[0.6875rem] font-semibold text-done">{{ doneToday.length }} из {{ dayTotal }}</span>
+      </div>
+
+      <!-- Захват мысли — первое поле на главном экране: чтобы записать, не
+           нужно ничего открывать и ни во что целиться -->
+      <div class="relative">
+        <input
+          v-model="draft"
+          type="text"
+          placeholder="Кинуть мысль в инбокс"
+          enterkeyhint="done"
+          @keyup.enter="capture"
+          class="w-full rounded-2xl glass py-3 pl-4 pr-12 text-sm text-ink placeholder:text-muted outline-none focus:ring-2 focus:ring-accent"
+        />
+        <button
+          v-if="draft.trim()"
+          type="button"
+          aria-label="В инбокс"
+          @click="capture"
+          class="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl grid place-items-center text-white bg-accent tappable"
+        >
+          <ArrowRight :size="17" :stroke-width="2.5" />
+        </button>
+      </div>
 
       <RouterLink
         v-if="inboxCount"
         to="/matrix"
-        class="glass rounded-2xl p-3 flex items-center gap-2 text-sm text-ink"
+        class="glass rounded-2xl px-3.5 py-3 flex items-center gap-2.5 text-sm text-ink pressable"
       >
-        <Inbox :size="16" class="text-muted" />
+        <Inbox :size="16" class="text-indigo" />
         <span class="flex-1">В инбоксе: {{ inboxCount }}</span>
-        <span class="text-xs text-accent">Разобрать</span>
+        <span class="text-xs font-medium text-accent">Разобрать</span>
       </RouterLink>
 
       <section v-if="doing.length" class="flex flex-col gap-2">
-        <h2 class="text-xs font-semibold text-doing px-1">В работе</h2>
-        <TaskRow v-for="task in doing" :key="task.id" :task="task" @open="openTask" />
-        <p v-if="doing.length > DOING_LIMIT" class="text-xs text-muted px-1">
+        <h2 class="label-section text-doing px-1">В работе</h2>
+        <div v-auto-animate class="flex flex-col gap-2">
+          <TaskRow v-for="task in doing" :key="task.id" :task="task" @open="openTask" />
+        </div>
+        <p v-if="doing.length > DOING_LIMIT" class="text-xs text-muted px-1 leading-snug">
           Взято сразу {{ doing.length }}. Что-то из этого стоит отложить — закончится быстрее.
         </p>
       </section>
 
       <section v-if="overdue.length" class="flex flex-col gap-2">
-        <h2 class="text-xs font-semibold text-do px-1">Просрочено</h2>
-        <div v-for="task in overdue" :key="task.id" class="flex flex-col gap-1">
-          <TaskRow :task="task" @open="openTask" />
-          <button type="button" @click="moveToToday(task.id)" class="self-end text-xs text-muted px-2">
-            Перенести на сегодня
-          </button>
+        <h2 class="label-section text-do px-1">Просрочено</h2>
+        <div v-auto-animate class="flex flex-col gap-2">
+          <div v-for="task in overdue" :key="task.id" class="flex flex-col gap-1">
+            <TaskRow :task="task" @open="openTask" />
+            <button
+              type="button"
+              @click="moveToToday(task.id)"
+              class="self-end text-[0.6875rem] text-muted px-2 py-0.5 tappable"
+            >
+              Перенести на сегодня
+            </button>
+          </div>
         </div>
       </section>
 
       <section v-if="dueToday.length" class="flex flex-col gap-2">
-        <h2 class="text-xs font-semibold text-muted px-1">На сегодня</h2>
-        <TaskRow v-for="task in dueToday" :key="task.id" :task="task" @open="openTask" />
+        <h2 class="label-section text-muted px-1">На сегодня</h2>
+        <div v-auto-animate class="flex flex-col gap-2">
+          <TaskRow v-for="task in dueToday" :key="task.id" :task="task" @open="openTask" />
+        </div>
       </section>
 
       <section v-if="importantNoDate.length" class="flex flex-col gap-2">
-        <h2 class="text-xs font-semibold text-plan px-1">Важное без срока</h2>
-        <TaskRow v-for="task in importantNoDate" :key="task.id" :task="task" @open="openTask" />
+        <h2 class="label-section text-plan px-1">Важное без срока</h2>
+        <div v-auto-animate class="flex flex-col gap-2">
+          <TaskRow v-for="task in importantNoDate" :key="task.id" :task="task" @open="openTask" />
+        </div>
       </section>
 
-      <p v-if="empty" class="text-sm text-muted text-center py-8">
-        На сегодня ничего. Можно выдохнуть.
-      </p>
+      <div v-if="empty" class="glass rounded-3xl py-10 px-6 text-center">
+        <p class="text-3xl">🌤️</p>
+        <p class="mt-2 text-sm font-medium text-ink">На сегодня ничего</p>
+        <p class="mt-0.5 text-xs text-muted">Можно выдохнуть</p>
+      </div>
 
-      <details v-if="doneToday.length" class="glass rounded-2xl p-3">
-        <summary class="text-sm text-muted cursor-pointer">Сделано сегодня — {{ doneToday.length }}</summary>
+      <details v-if="doneToday.length" class="glass rounded-3xl p-3">
+        <summary class="label-section text-muted cursor-pointer select-none">
+          Сделано сегодня — {{ doneToday.length }}
+        </summary>
         <div class="flex flex-col gap-2 pt-3">
           <TaskRow v-for="task in doneToday" :key="task.id" :task="task" @open="openTask" />
         </div>

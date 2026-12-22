@@ -94,7 +94,7 @@ function resend() {
       <!-- Без кнопки «назад»: без входа в приложении идти некуда (router.ts) -->
       <header class="pt-6 flex items-center gap-3">
         <img src="/apple-touch-icon.png" alt="" class="w-12 h-12 rounded-xl" />
-        <h1 class="text-2xl font-bold text-ink">Focus</h1>
+        <h1 class="text-[1.75rem] font-bold tracking-tight text-ink">Focus</h1>
       </header>
 
       <template v-if="step === 'email'">

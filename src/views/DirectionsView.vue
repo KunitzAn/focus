@@ -50,14 +50,15 @@ const HORIZON_LABEL: Record<Direction['horizon'], string> = {
   <main class="min-h-dvh pb-24 px-4 pt-[env(safe-area-inset-top)] bg-bg">
     <div class="mx-auto max-w-md flex flex-col gap-4">
       <header class="pt-5 flex items-center gap-3">
-        <h1 class="flex-1 text-2xl font-bold text-ink">Направления</h1>
+        <h1 class="flex-1 text-[1.75rem] font-bold tracking-tight text-ink">Направления</h1>
         <button
           type="button"
           aria-label="Новое направление"
           @click="openNew"
-          class="shrink-0 w-10 h-10 rounded-2xl grid place-items-center text-white bg-accent"
+          class="shrink-0 w-11 h-11 rounded-2xl grid place-items-center text-white bg-accent pressable"
+          :style="{ boxShadow: '0 8px 20px -6px color-mix(in srgb, var(--accent) 60%, transparent)' }"
         >
-          <Plus :size="20" />
+          <Plus :size="20" :stroke-width="2.5" />
         </button>
       </header>
 
@@ -66,27 +67,51 @@ const HORIZON_LABEL: Record<Direction['horizon'], string> = {
           v-for="card in active"
           :key="card.direction.id"
           :to="`/directions/${card.direction.id}`"
-          class="glass rounded-2xl p-4 flex flex-col gap-1.5 glow"
+          class="glass rounded-3xl p-4 flex flex-col gap-2 glow pressable"
           style="--glow: var(--direction)"
         >
-          <div class="flex items-baseline gap-2">
-            <h2 class="flex-1 min-w-0 text-base font-semibold text-ink truncate">
+          <div class="flex items-start gap-2">
+            <h2 class="flex-1 min-w-0 text-[1.0625rem] font-semibold leading-snug text-ink">
               {{ card.direction.title }}
             </h2>
-            <span class="text-[11px] text-muted shrink-0">{{ HORIZON_LABEL[card.direction.horizon] }}</span>
+            <span
+              class="shrink-0 rounded-full px-2 py-0.5 text-[0.625rem] font-semibold text-direction"
+              style="background-color: color-mix(in srgb, var(--direction) 13%, transparent)"
+            >
+              {{ HORIZON_LABEL[card.direction.horizon] }}
+            </span>
           </div>
 
-          <p v-if="card.direction.note" class="text-xs text-muted line-clamp-2">{{ card.direction.note }}</p>
+          <p v-if="card.direction.note" class="text-xs text-muted leading-snug line-clamp-2">
+            {{ card.direction.note }}
+          </p>
 
-          <div class="flex items-center gap-3 text-xs text-muted">
-            <span>В работе: {{ card.stats.open }}</span>
-            <span>Сделано: {{ card.stats.done }}</span>
+          <!-- Полоска: сколько из всех задач направления уже закрыто. Не
+               цель «добить до 100%» — в направление всё время добавляется
+               новое, — а просто видно, что по нему вообще что-то делается -->
+          <div v-if="card.stats.open + card.stats.done" class="flex items-center gap-2.5">
+            <div class="flex-1 h-1.5 rounded-full overflow-hidden bg-line">
+              <div
+                class="h-full rounded-full"
+                :style="{
+                  width: `${Math.round((card.stats.done / (card.stats.open + card.stats.done)) * 100)}%`,
+                  backgroundColor: 'var(--direction)',
+                }"
+              />
+            </div>
+            <span class="text-[0.6875rem] text-muted shrink-0">
+              {{ card.stats.done }} из {{ card.stats.open + card.stats.done }}
+            </span>
           </div>
 
           <!-- То, ради чего всё: не «сколько задач», а «давно ли по этой
                цели вообще что-то двигалось» -->
-          <p v-if="card.stats.stale" class="text-xs text-unload flex items-center gap-1.5">
-            <Sprout :size="14" />
+          <p
+            v-if="card.stats.stale"
+            class="self-start rounded-full px-2.5 py-1 text-[0.6875rem] font-medium text-unload flex items-center gap-1.5"
+            style="background-color: color-mix(in srgb, var(--unload) 13%, transparent)"
+          >
+            <Sprout :size="13" />
             {{ card.stats.lastDoneAt ? `Ничего не закрыто больше ${STALE_WEEKS} недель` : 'Пока ничего не сделано' }}
           </p>
         </RouterLink>

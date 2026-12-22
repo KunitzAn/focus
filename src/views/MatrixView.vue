@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { vAutoAnimate } from '@formkit/auto-animate/vue'
 import { Inbox, Play, Plus, TriangleAlert } from '@lucide/vue'
 import { computed, ref } from 'vue'
+import QuadrantGrid from '../components/QuadrantGrid.vue'
 import QuadrantPicker from '../components/QuadrantPicker.vue'
 import TaskRow from '../components/TaskRow.vue'
 import TaskSheet from '../components/TaskSheet.vue'
@@ -144,22 +146,48 @@ function openNew() {
   editing.value = null
   sheetOpen.value = true
 }
+
+const counts = computed(
+  () =>
+    ({
+      do: byQuadrant.value.do.length,
+      plan: byQuadrant.value.plan.length,
+      unload: byQuadrant.value.unload.length,
+      someday: byQuadrant.value.someday.length,
+    }) satisfies Record<Quadrant, number>,
+)
+
+/**
+ * Тап по ячейке квадрата — прокрутка к её блоку. Квадрат отвечает на «где
+ * перекос», блок — на «какие это задачи»; тап связывает одно с другим,
+ * иначе до «Когда-нибудь» приходится листать весь экран.
+ */
+function scrollToQuadrant(quadrant: Quadrant) {
+  const el = document.querySelector(`[data-quadrant="${quadrant}"]`)
+  el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 </script>
 
 <template>
   <main class="min-h-dvh pb-24 px-4 pt-[env(safe-area-inset-top)] bg-bg">
     <div class="mx-auto max-w-md flex flex-col gap-4">
       <header class="pt-5 flex items-center gap-3">
-        <h1 class="flex-1 text-2xl font-bold text-ink">Матрица</h1>
+        <div class="flex-1 min-w-0">
+          <h1 class="text-[1.75rem] font-bold tracking-tight text-ink leading-none">Матрица</h1>
+          <p class="mt-1 text-xs text-muted">Квадрант считается сам — из важности и срока</p>
+        </div>
         <button
           type="button"
           aria-label="Новая задача"
           @click="openNew"
-          class="shrink-0 w-10 h-10 rounded-2xl grid place-items-center text-white bg-accent"
+          class="shrink-0 w-11 h-11 rounded-2xl grid place-items-center text-white bg-accent shadow-lg pressable"
+          :style="{ boxShadow: '0 8px 20px -6px color-mix(in srgb, var(--accent) 60%, transparent)' }"
         >
-          <Plus :size="20" />
+          <Plus :size="20" :stroke-width="2.5" />
         </button>
       </header>
+
+      <QuadrantGrid :counts="counts" :overload-at="DO_OVERLOAD" @pick="scrollToQuadrant" />
 
       <!-- Фильтр показываем, только когда есть что фильтровать: пустая
            кнопка «В работе — 0» каждый день мозолила бы глаза -->
@@ -167,20 +195,21 @@ function openNew() {
         v-if="doingCount || onlyDoing"
         type="button"
         @click="onlyDoing = !onlyDoing"
-        class="self-start rounded-xl border px-3 py-2 text-xs flex items-center gap-1.5"
+        class="self-start rounded-full border px-3.5 py-2 text-xs font-medium flex items-center gap-1.5 tappable"
         :class="onlyDoing ? 'border-transparent text-doing' : 'border-line text-muted'"
-        :style="onlyDoing ? { backgroundColor: 'color-mix(in srgb, var(--doing) 12%, transparent)' } : undefined"
+        :style="onlyDoing ? { backgroundColor: 'color-mix(in srgb, var(--doing) 14%, transparent)' } : undefined"
       >
-        <Play :size="13" :fill="onlyDoing ? 'currentColor' : 'none'" />
+        <Play :size="12" fill="currentColor" />
         {{ onlyDoing ? 'Только в работе' : `В работе — ${doingCount}` }}
       </button>
 
-      <section v-if="inbox.length" class="glass rounded-2xl p-3 flex flex-col gap-2">
-        <h2 class="text-sm font-semibold text-ink flex items-center gap-2">
-          <Inbox :size="16" class="text-muted" />
-          Разобрать — {{ inbox.length }}
+      <section v-if="inbox.length" class="glass glow rounded-3xl p-3 flex flex-col gap-2" :style="{ '--glow': 'var(--indigo)' }">
+        <h2 class="label-section text-ink flex items-center gap-2">
+          <Inbox :size="15" class="text-indigo" />
+          Разобрать
+          <span class="rounded-full px-1.5 py-0.5 text-[0.625rem] bg-indigo/15 text-indigo">{{ inbox.length }}</span>
         </h2>
-        <p class="text-xs text-muted">
+        <p class="text-xs text-muted leading-snug">
           Поставь срок или важность — задача встанет в свой квадрант сама. Или убери из инбокса, и она
           уйдёт в «Когда-нибудь».
         </p>
@@ -192,7 +221,7 @@ function openNew() {
             @open="openTask"
             @grab="startDrag"
           />
-          <button type="button" @click="reviewed(task)" class="self-end text-xs text-muted px-2">
+          <button type="button" @click="reviewed(task)" class="self-end text-[0.6875rem] text-muted px-2 py-0.5 tappable">
             Убрать из инбокса
           </button>
         </div>
@@ -205,53 +234,73 @@ function openNew() {
         v-for="q in QUADRANTS"
         :key="q.key"
         :data-quadrant="q.key"
-        class="flex flex-col gap-2 rounded-2xl p-2 -mx-2 border border-transparent transition-colors min-h-24"
+        class="flex flex-col gap-2 rounded-3xl p-2 -mx-2 border-2 border-transparent transition-colors scroll-mt-3"
         :class="over === q.key ? 'border-dashed' : ''"
         :style="
           over === q.key
-            ? { borderColor: q.color, backgroundColor: `color-mix(in srgb, ${q.color} 10%, transparent)` }
+            ? { borderColor: q.color, backgroundColor: `color-mix(in srgb, ${q.color} 8%, transparent)` }
             : undefined
         "
       >
-        <header class="flex items-baseline gap-2 px-1">
-          <h2 class="text-sm font-semibold" :style="{ color: q.color }">{{ q.title }}</h2>
-          <span class="text-xs text-muted">{{ q.hint }}</span>
+        <!-- Шапка блока: подпись капслоком и счётчик кружком в цвет
+             квадранта. Крупный жирный заголовок спорил бы за внимание с
+             самими задачами, а он тут только разделитель -->
+        <header class="flex items-center gap-2 px-1">
+          <h2 class="label-section" :style="{ color: q.color }">{{ q.title }}</h2>
+          <span
+            class="rounded-full px-1.5 py-0.5 text-[0.625rem] font-semibold"
+            :style="{
+              color: q.color,
+              backgroundColor: `color-mix(in srgb, ${q.color} 14%, transparent)`,
+            }"
+          >
+            {{ byQuadrant[q.key].length }}
+          </span>
           <span class="flex-1" />
-          <span class="text-xs text-muted">{{ byQuadrant[q.key].length }}</span>
+          <span class="text-[0.6875rem] text-muted opacity-70">{{ q.hint }}</span>
         </header>
 
         <p
           v-if="q.key === 'do' && byQuadrant.do.length > DO_OVERLOAD"
-          class="text-xs text-do flex items-center gap-1.5 px-1"
+          class="rounded-2xl px-3 py-2 text-xs text-do flex items-center gap-2 leading-snug"
+          :style="{ backgroundColor: 'color-mix(in srgb, var(--do) 10%, transparent)' }"
         >
-          <TriangleAlert :size="14" />
+          <TriangleAlert :size="15" class="shrink-0" />
           Это уже не план, а аврал. Что-то стоит перенести или отменить.
         </p>
 
         <!-- Полоска «встанет сюда»: карточку из списка на время жеста
              убираем, вместо неё едет полоска — так видно место, а не только
              квадрант. Индексы те же, что считает useDragToQuadrant -->
-        <template v-for="(task, i) in rows(q.key)" :key="task.id">
+        <div v-auto-animate class="flex flex-col gap-2">
+          <template v-for="(task, i) in rows(q.key)" :key="task.id">
+            <div
+              v-if="over === q.key && overIndex === i"
+              class="h-1 rounded-full"
+              :style="{ backgroundColor: q.color, boxShadow: `0 0 10px ${q.color}` }"
+            />
+            <TaskRow :task="task" movable @open="openTask" @grab="startDrag" />
+          </template>
           <div
-            v-if="over === q.key && overIndex === i"
-            class="h-0.5 rounded-full"
-            :style="{ backgroundColor: q.color }"
+            v-if="over === q.key && overIndex >= rows(q.key).length && rows(q.key).length"
+            class="h-1 rounded-full"
+            :style="{ backgroundColor: q.color, boxShadow: `0 0 10px ${q.color}` }"
           />
-          <TaskRow :task="task" movable @open="openTask" @grab="startDrag" />
-        </template>
-        <div
-          v-if="over === q.key && overIndex >= rows(q.key).length && rows(q.key).length"
-          class="h-0.5 rounded-full"
-          :style="{ backgroundColor: q.color }"
-        />
 
-        <p v-if="!rows(q.key).length" class="text-xs text-muted px-1 py-1">
-          {{ dragging ? 'Перетащи сюда' : 'Пусто' }}
-        </p>
+          <!-- Пустой квадрант — не ошибка, а норма (и цель для «Делать»).
+               Поэтому пунктирная рамка-место, а не сухое «Пусто» -->
+          <p
+            v-if="!rows(q.key).length"
+            class="rounded-2xl border border-dashed border-line px-3 py-4 text-center text-xs text-muted"
+            :style="dragging ? { borderColor: q.color, color: q.color } : undefined"
+          >
+            {{ dragging ? 'Перетащи сюда' : 'Пусто' }}
+          </p>
+        </div>
       </section>
 
-      <details v-if="done.length" class="glass rounded-2xl p-3">
-        <summary class="text-sm text-muted cursor-pointer">Сделано — {{ done.length }}</summary>
+      <details v-if="done.length" class="glass rounded-3xl p-3">
+        <summary class="label-section text-muted cursor-pointer select-none">Сделано — {{ done.length }}</summary>
         <div class="flex flex-col gap-2 pt-3">
           <TaskRow v-for="task in done" :key="task.id" :task="task" @open="openTask" />
         </div>
@@ -263,8 +312,12 @@ function openNew() {
          никогда бы не находился -->
     <div
       v-if="dragging"
-      class="fixed z-50 pointer-events-none -translate-x-1/2 -translate-y-1/2 max-w-[70vw] rounded-xl bg-card-solid border border-line shadow-lg px-3 py-2 text-sm text-ink truncate"
-      :style="{ left: `${point.x}px`, top: `${point.y}px` }"
+      class="fixed z-50 pointer-events-none -translate-x-1/2 -translate-y-1/2 -rotate-2 max-w-[70vw] rounded-2xl bg-card-solid border border-line px-3.5 py-2.5 text-sm font-medium text-ink truncate"
+      :style="{
+        left: `${point.x}px`,
+        top: `${point.y}px`,
+        boxShadow: '0 16px 40px -8px rgb(40 35 80 / 0.45)',
+      }"
     >
       {{ dragging.title }}
     </div>

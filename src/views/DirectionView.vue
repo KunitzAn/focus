@@ -57,7 +57,7 @@ function openNewTask() {
         <RouterLink to="/directions" aria-label="Назад" class="shrink-0 p-1 -ml-1 text-muted">
           <ChevronLeft :size="22" />
         </RouterLink>
-        <h1 class="flex-1 min-w-0 text-2xl font-bold text-ink truncate">{{ title }}</h1>
+        <h1 class="flex-1 min-w-0 text-[1.75rem] font-bold tracking-tight text-ink truncate">{{ title }}</h1>
         <button
           v-if="direction"
           type="button"
@@ -71,9 +71,10 @@ function openNewTask() {
           type="button"
           aria-label="Новая задача"
           @click="openNewTask"
-          class="shrink-0 w-10 h-10 rounded-2xl grid place-items-center text-white bg-accent"
+          class="shrink-0 w-11 h-11 rounded-2xl grid place-items-center text-white bg-accent pressable"
+          :style="{ boxShadow: '0 8px 20px -6px color-mix(in srgb, var(--accent) 60%, transparent)' }"
         >
-          <Plus :size="20" />
+          <Plus :size="20" :stroke-width="2.5" />
         </button>
       </header>
 

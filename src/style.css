@@ -106,6 +106,79 @@
   background-image: radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--glow) 24%, transparent) 0, transparent 50%);
 }
 
+/*
+ * Подпись раздела: «ПРОСРОЧЕНО», «В РАБОТЕ». Капслок с разрядкой вместо
+ * крупного жирного заголовка — подпись должна отделять блоки, но не спорить
+ * за внимание с самими задачами.
+ */
+@utility label-section {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+/*
+ * Нажатие: карточка чуть проседает. На телефоне без этого непонятно,
+ * попал палец или нет, — системной подсветки у нас нет
+ * (`-webkit-tap-highlight-color: transparent`).
+ */
+@utility pressable {
+  transition: transform 0.12s ease, opacity 0.12s ease;
+  &:active {
+    transform: scale(0.985);
+  }
+}
+
+/* То же для мелких кнопок: масштаб в них незаметен, гасим прозрачностью. */
+@utility tappable {
+  transition: transform 0.12s ease, opacity 0.12s ease;
+  &:active {
+    transform: scale(0.88);
+    opacity: 0.7;
+  }
+}
+
+/*
+ * Шторки снизу и их подложка. Появляться мгновенно шторка не должна: без
+ * движения непонятно, что это слой поверх экрана, а не новый экран.
+ * Классы глобальные (не scoped), потому что <Transition> вешает их на
+ * корневой узел компонента-шторки.
+ */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.2s ease;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+.sheet-enter-active {
+  transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.2, 1), opacity 0.2s ease;
+}
+.sheet-leave-active {
+  transition: transform 0.2s ease-in, opacity 0.2s ease;
+}
+.sheet-enter-from,
+.sheet-leave-to {
+  transform: translateY(100%);
+  opacity: 0.5;
+}
+
+/*
+ * Системная настройка «меньше движения» — не украшательство: анимации
+ * списка при перетаскивании у части людей вызывают тошноту.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 html {
   color-scheme: light dark;
   -webkit-text-size-adjust: 100%;

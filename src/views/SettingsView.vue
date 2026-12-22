@@ -108,7 +108,7 @@ async function signOut() {
   <main class="min-h-dvh pb-24 px-4 pt-[env(safe-area-inset-top)] bg-bg">
     <div class="mx-auto max-w-md flex flex-col gap-4">
       <header class="pt-5">
-        <h1 class="text-2xl font-bold text-ink">Настройки</h1>
+        <h1 class="text-[1.75rem] font-bold tracking-tight text-ink">Настройки</h1>
       </header>
 
       <section class="glass rounded-2xl p-4 flex flex-col gap-2">

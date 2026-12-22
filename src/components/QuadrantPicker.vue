@@ -18,12 +18,17 @@ function current(): Quadrant | null {
 </script>
 
 <template>
-  <div v-if="task" class="fixed inset-0 z-40 bg-black/40" @click="emit('close')" />
+  <Transition name="fade">
+    <div v-if="task" class="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]" @click="emit('close')" />
+  </Transition>
 
+  <Transition name="sheet">
   <div
     v-if="task"
     class="fixed inset-x-0 bottom-0 z-50 rounded-t-3xl glass p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col gap-3"
   >
+    <!-- «Язычок»: знакомый с iOS знак, что это шторка и её можно закрыть -->
+    <div class="mx-auto -mt-1.5 mb-0.5 h-1 w-9 shrink-0 rounded-full bg-muted/30" />
     <header class="flex items-center gap-2">
       <h2 class="flex-1 min-w-0 text-base font-semibold text-ink truncate">{{ task.title }}</h2>
       <button type="button" aria-label="Закрыть" @click="emit('close')" class="p-2 text-muted">
@@ -39,14 +44,14 @@ function current(): Quadrant | null {
         :key="q.key"
         type="button"
         @click="emit('pick', q.key)"
-        class="rounded-2xl border p-3 text-left flex flex-col gap-0.5"
-        :class="current() === q.key ? 'border-transparent' : 'border-line'"
+        class="rounded-2xl border-2 p-3 aspect-[1.6] text-left flex flex-col justify-between pressable"
         :style="{
           color: q.color,
-          backgroundColor: current() === q.key ? `color-mix(in srgb, ${q.color} 14%, transparent)` : undefined,
+          borderColor: current() === q.key ? q.color : `color-mix(in srgb, ${q.color} 22%, transparent)`,
+          backgroundColor: `color-mix(in srgb, ${q.color} ${current() === q.key ? 16 : 6}%, transparent)`,
         }"
       >
-        <span class="text-sm font-medium">{{ q.title }}</span>
+        <span class="label-section">{{ q.title }}</span>
         <span class="text-[11px] text-muted leading-tight">{{ q.hint }}</span>
       </button>
     </div>
@@ -56,4 +61,5 @@ function current(): Quadrant | null {
       пометку.
     </p>
   </div>
+  </Transition>
 </template>

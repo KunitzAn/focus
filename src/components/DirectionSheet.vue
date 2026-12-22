@@ -58,12 +58,17 @@ async function remove() {
 </script>
 
 <template>
-  <div v-if="open" class="fixed inset-0 z-40 bg-black/40" @click="emit('close')" />
+  <Transition name="fade">
+    <div v-if="open" class="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]" @click="emit('close')" />
+  </Transition>
 
+  <Transition name="sheet">
   <div
     v-if="open"
     class="fixed inset-x-0 bottom-0 z-50 rounded-t-3xl glass p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col gap-3 max-h-[85dvh] overflow-y-auto"
   >
+    <!-- «Язычок»: знакомый с iOS знак, что это шторка и её можно закрыть -->
+    <div class="mx-auto -mt-1.5 mb-0.5 h-1 w-9 shrink-0 rounded-full bg-muted/30" />
     <header class="flex items-center gap-2">
       <h2 class="flex-1 text-base font-semibold text-ink">
         {{ direction ? 'Направление' : 'Новое направление' }}
@@ -128,4 +133,5 @@ async function remove() {
       Готово
     </button>
   </div>
+  </Transition>
 </template>

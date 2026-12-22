@@ -107,12 +107,17 @@ async function remove() {
 <template>
   <!-- Подложка: тап мимо шторки закрывает. Без сохранения — правки в полях
        не трогали базу, терять нечего -->
-  <div v-if="open" class="fixed inset-0 z-40 bg-black/40" @click="emit('close')" />
+  <Transition name="fade">
+    <div v-if="open" class="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]" @click="emit('close')" />
+  </Transition>
 
+  <Transition name="sheet">
   <div
     v-if="open"
     class="fixed inset-x-0 bottom-0 z-50 rounded-t-3xl glass p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col gap-3 max-h-[85dvh] overflow-y-auto"
   >
+    <!-- «Язычок»: знакомый с iOS знак, что это шторка и её можно закрыть -->
+    <div class="mx-auto -mt-1.5 mb-0.5 h-1 w-9 shrink-0 rounded-full bg-muted/30" />
     <header class="flex items-center gap-2">
       <h2 class="flex-1 text-base font-semibold text-ink">{{ task ? 'Задача' : 'Новая задача' }}</h2>
       <button v-if="task" type="button" aria-label="Удалить" @click="remove" class="p-2 text-muted">
@@ -127,7 +132,7 @@ async function remove() {
       v-model="title"
       type="text"
       placeholder="Что сделать?"
-      class="rounded-2xl bg-card-solid/60 border border-line p-3 text-sm text-ink outline-none focus:ring-2 focus:ring-accent"
+      class="rounded-2xl bg-card-solid/60 border border-line p-3.5 text-base font-medium text-ink outline-none focus:ring-2 focus:ring-accent"
     />
 
     <textarea
@@ -140,7 +145,7 @@ async function remove() {
     <button
       type="button"
       @click="important = !important"
-      class="rounded-2xl border p-3 flex items-center gap-2 text-sm"
+      class="rounded-2xl border p-3 flex items-center gap-2 text-sm font-medium pressable"
       :class="important ? 'border-transparent text-plan' : 'border-line text-muted'"
       :style="important ? { backgroundColor: 'color-mix(in srgb, var(--plan) 12%, transparent)' } : undefined"
     >
@@ -151,14 +156,14 @@ async function remove() {
     <div class="flex flex-col gap-2">
       <!-- Срок, а не «срочность»: срочность приложение считает само из этой
            даты, вручную её тут не ставят (README «Срочность считается сама») -->
-      <span class="text-xs text-muted">Срок</span>
+      <span class="label-section text-muted px-1">Срок</span>
       <div class="flex flex-wrap gap-2">
         <button
           v-for="quick in QUICK_DATES"
           :key="quick.label"
           type="button"
           @click="dueDate = quick.value()"
-          class="rounded-xl border border-line px-3 py-2 text-xs"
+          class="rounded-full border border-line px-3.5 py-2 text-xs font-medium tappable"
           :class="dueDate === quick.value() ? 'text-accent' : 'text-muted'"
           :style="dueDate === quick.value() ? { backgroundColor: 'color-mix(in srgb, var(--accent) 12%, transparent)' } : undefined"
         >
@@ -168,7 +173,7 @@ async function remove() {
           v-if="dueDate"
           type="button"
           @click="dueDate = ''"
-          class="rounded-xl border border-line px-3 py-2 text-xs text-muted"
+          class="rounded-full border border-dashed border-line px-3.5 py-2 text-xs text-muted tappable"
         >
           Без срока
         </button>
@@ -183,7 +188,7 @@ async function remove() {
     <div class="flex flex-col gap-2">
       <!-- Направление одно и необязательное — вместо тегов, которые
            расползаются (README «Направления») -->
-      <span class="text-xs text-muted">Направление</span>
+      <span class="label-section text-muted px-1">Направление</span>
       <select
         v-model="directionId"
         class="rounded-2xl bg-card-solid/60 border border-line p-3 text-sm text-ink outline-none focus:ring-2 focus:ring-accent"
@@ -196,14 +201,14 @@ async function remove() {
     </div>
 
     <div class="flex flex-col gap-2">
-      <span class="text-xs text-muted">Срочность</span>
+      <span class="label-section text-muted px-1">Срочность</span>
       <div class="flex gap-2">
         <button
           v-for="opt in URGENCY_OPTIONS"
           :key="opt.value"
           type="button"
           @click="urgency = opt.value"
-          class="flex-1 rounded-xl border px-3 py-2 text-xs"
+          class="flex-1 rounded-full border px-3 py-2 text-xs font-medium tappable"
           :class="urgency === opt.value ? 'border-transparent text-accent' : 'border-line text-muted'"
           :style="urgency === opt.value ? { backgroundColor: 'color-mix(in srgb, var(--accent) 12%, transparent)' } : undefined"
         >
@@ -222,9 +227,11 @@ async function remove() {
       type="button"
       :disabled="!title.trim()"
       @click="save"
-      class="rounded-2xl py-3 text-white font-medium bg-accent disabled:opacity-40"
+      class="mt-1 rounded-2xl py-3.5 text-white font-semibold bg-accent disabled:opacity-40 pressable"
+      :style="{ boxShadow: '0 10px 24px -8px color-mix(in srgb, var(--accent) 65%, transparent)' }"
     >
       Готово
     </button>
   </div>
+  </Transition>
 </template>

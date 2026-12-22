@@ -19,15 +19,19 @@ const route = useRoute()
         v-for="tab in tabs"
         :key="tab.to"
         :to="tab.to"
-        class="flex flex-col items-center gap-0.5 px-5 py-1.5 rounded-2xl transition-opacity"
-        :class="tab.match(String(route.name)) ? '' : 'opacity-55'"
+        class="flex flex-col items-center gap-1 px-5 py-1.5 rounded-2xl transition-all duration-200 tappable"
+        :class="tab.match(String(route.name)) ? 'font-semibold' : 'opacity-45 grayscale'"
         :style="{
           color: tab.color,
           backgroundColor: tab.match(String(route.name)) ? `color-mix(in srgb, ${tab.color} 14%, transparent)` : undefined,
         }"
       >
-        <component :is="tab.icon" :size="22" />
-        <span class="text-[10px] leading-none font-medium">{{ tab.label }}</span>
+        <component
+          :is="tab.icon"
+          :size="21"
+          :stroke-width="tab.match(String(route.name)) ? 2.4 : 2"
+        />
+        <span class="text-[10px] leading-none">{{ tab.label }}</span>
       </RouterLink>
     </div>
   </nav>
