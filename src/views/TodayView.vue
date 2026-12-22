@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import { vAutoAnimate } from '@formkit/auto-animate/vue'
-import { ArrowRight, Inbox, Plus } from '@lucide/vue'
+import { ArrowRight, ChevronRight, Inbox, Plus } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import TaskRow from '../components/TaskRow.vue'
 import TaskSheet from '../components/TaskSheet.vue'
-import { capitalizeFirst, formatDateWithWeekday, isOverdue, todayLocalDate } from '../lib/date'
+import { capitalizeFirst, formatDateWithWeekday, isOverdue, shiftDate, todayLocalDate } from '../lib/date'
 import { db, type Task } from '../lib/db'
 import { addToInbox, alive, byDoneDesc, byDue, moveToToday } from '../lib/tasks'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 /**
- * Главный экран. Три блока сверху вниз: просрочено, на сегодня и важное без
- * даты. Третий — чтобы квадрант «Планировать» не выпадал из поля зрения:
+ * Главный экран. Блоки сверху вниз: в работе, просрочено, на сегодня,
+ * завтра (свёрнут) и важное без даты. Третий — чтобы квадрант «Планировать» не выпадал из поля зрения:
  * без него делается только горящее, а важное-не-срочное копится молча
  * (README «Экраны»).
  */
@@ -29,6 +29,14 @@ const rest = computed(() => open.value.filter((t) => !t.startedAt))
 
 const overdue = computed(() => rest.value.filter((t) => t.dueDate && isOverdue(t.dueDate)).sort(byDue))
 const dueToday = computed(() => rest.value.filter((t) => t.dueDate === today).sort(byDue))
+// В пятницу «завтра» — это суббота, а планируешь обычно сразу выходные,
+// поэтому блок захватывает оба дня и называется «Выходные».
+const isFriday = new Date().getDay() === 5
+const aheadDates = isFriday ? [shiftDate(today, 1), shiftDate(today, 2)] : [shiftDate(today, 1)]
+const aheadLabel = isFriday ? 'Выходные' : 'Завтра'
+const dueTomorrow = computed(() =>
+  rest.value.filter((t) => t.dueDate && aheadDates.includes(t.dueDate)).sort(byDue),
+)
 const importantNoDate = computed(() =>
   rest.value.filter((t) => t.important && !t.dueDate && !t.inbox).sort(byDue),
 )
@@ -76,6 +84,30 @@ const dayTotal = computed(
 const dayProgress = computed(() =>
   dayTotal.value ? Math.round((doneToday.value.length / dayTotal.value) * 100) : 0,
 )
+
+/**
+ * «Завтра» стоит сразу под «На сегодня», чтобы сроки шли подряд, но по
+ * умолчанию свёрнут: экран про сегодня, а завтрашнее — подсмотреть, если
+ * сегодняшнее кончилось. Раскрыт ли блок, телефон помнит: это настройка
+ * вида, а не данные, поэтому localStorage, а не синк.
+ */
+const TOMORROW_OPEN_KEY = 'focus.today.tomorrowOpen'
+function readTomorrowOpen(): boolean {
+  try {
+    return localStorage.getItem(TOMORROW_OPEN_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+const tomorrowOpen = ref(readTomorrowOpen())
+function toggleTomorrow() {
+  tomorrowOpen.value = !tomorrowOpen.value
+  try {
+    localStorage.setItem(TOMORROW_OPEN_KEY, tomorrowOpen.value ? '1' : '0')
+  } catch {
+    // приватный режим Safari: просто не запомним
+  }
+}
 
 // --- захват ---------------------------------------------------------------
 const draft = ref('')
@@ -200,18 +232,47 @@ function openNew() {
         </div>
       </section>
 
+      <div v-if="empty" class="glass rounded-3xl py-10 px-6 text-center">
+        <p class="text-3xl">🌤️</p>
+        <p class="mt-2 text-sm font-medium text-ink">На сегодня ничего</p>
+        <p class="mt-0.5 text-xs text-muted">Можно выдохнуть</p>
+      </div>
+
+      <section v-if="dueTomorrow.length" class="flex flex-col gap-2">
+        <button
+          type="button"
+          :aria-expanded="tomorrowOpen"
+          @click="toggleTomorrow"
+          class="self-start flex items-center gap-1 px-1 label-section text-muted tappable"
+        >
+          <ChevronRight
+            :size="14"
+            :stroke-width="2.5"
+            class="transition-transform duration-200"
+            :class="tomorrowOpen ? 'rotate-90' : ''"
+          />
+          {{ aheadLabel }} · {{ dueTomorrow.length }}
+        </button>
+        <div v-if="tomorrowOpen" v-auto-animate class="flex flex-col gap-2">
+          <div v-for="task in dueTomorrow" :key="task.id" class="flex flex-col gap-1">
+            <TaskRow :task="task" @open="openTask" />
+            <button
+              type="button"
+              @click="moveToToday(task.id)"
+              class="self-end text-[0.6875rem] text-muted px-2 py-0.5 tappable"
+            >
+              Перенести на сегодня
+            </button>
+          </div>
+        </div>
+      </section>
+
       <section v-if="importantNoDate.length" class="flex flex-col gap-2">
         <h2 class="label-section text-plan px-1">Важное без срока</h2>
         <div v-auto-animate class="flex flex-col gap-2">
           <TaskRow v-for="task in importantNoDate" :key="task.id" :task="task" @open="openTask" />
         </div>
       </section>
-
-      <div v-if="empty" class="glass rounded-3xl py-10 px-6 text-center">
-        <p class="text-3xl">🌤️</p>
-        <p class="mt-2 text-sm font-medium text-ink">На сегодня ничего</p>
-        <p class="mt-0.5 text-xs text-muted">Можно выдохнуть</p>
-      </div>
 
       <details v-if="doneToday.length" class="glass rounded-3xl p-3">
         <summary class="label-section text-muted cursor-pointer select-none">
