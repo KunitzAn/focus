@@ -84,7 +84,10 @@ async function save() {
   if (props.task) {
     // Разобранной задача становится в момент правки: если её открыли из
     // инбокса и выставили дату и важность — разбор и есть.
-    await updateTask(props.task.id, { ...fields, inbox: false })
+    // Сменили срок — ручное место сбрасываем: задача встаёт по новой дате
+    // (README «Порядок задач»).
+    const dateChanged = fields.dueDate !== props.task.dueDate
+    await updateTask(props.task.id, { ...fields, inbox: false, ...(dateChanged ? { manualOrder: null } : {}) })
   } else {
     await createTask(fields)
   }

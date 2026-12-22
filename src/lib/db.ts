@@ -52,6 +52,11 @@ export interface Task {
   /** Ещё не разобрана: прилетела в инбокс одним полем. */
   inbox: boolean
   position: number
+  /**
+   * Место, куда задачу поставили руками. null — место считается само (по
+   * сроку). Число лежит в том же пространстве, что `sortKey` в tasks.ts.
+   */
+  manualOrder: number | null
   /** 'daily' | 'everyN:3' | 'weekly:1,3,5' | 'monthly:15'; пусто — разовая. */
   repeatRule: string | null
   repeatFrom: string | null

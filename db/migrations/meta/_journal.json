@@ -15,6 +15,20 @@
       "when": 1797863667682,
       "tag": "0001_handy_doorman",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797928439235,
+      "tag": "0002_blue_doctor_spectrum",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797928457946,
+      "tag": "0003_jittery_norman_osborn",
+      "breakpoints": true
     }
   ]
 }

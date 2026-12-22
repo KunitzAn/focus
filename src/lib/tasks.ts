@@ -55,6 +55,7 @@ export async function createTask(fields: {
     doneAt: null,
     inbox: fields.inbox ?? false,
     position: topPosition(),
+    manualOrder: null,
     repeatRule: null, // этап 4
     repeatFrom: null,
     createdAt: ts,
@@ -121,8 +122,11 @@ export async function moveToQuadrant(
   task: Task,
   quadrant: Quadrant,
   urgentDays = DEFAULT_URGENT_DAYS,
-  /** Куда именно внутри квадранта — если бросили между карточками. */
-  position?: number,
+  /**
+   * Ручное место внутри квадранта, если бросили между карточками; null —
+   * место посчитается само (выбор квадранта списком).
+   */
+  manualOrder: number | null = null,
 ): Promise<void> {
   const important = quadrant === 'do' || quadrant === 'plan'
   const wantUrgent = quadrant === 'do' || quadrant === 'unload'
@@ -131,13 +135,16 @@ export async function moveToQuadrant(
     urgentManual: urgentManualFor(task, wantUrgent, urgentDays),
     // Разложили по матрице — значит разобрали.
     inbox: false,
-    ...(position === undefined ? {} : { position }),
+    manualOrder,
   })
 }
 
-/** Перенести на сегодня — одна кнопка у просроченного. */
+/**
+ * Перенести на сегодня — одна кнопка у просроченного. Срок сменился —
+ * ручное место сбрасываем: задача встаёт по новой дате.
+ */
 export async function moveToToday(id: string): Promise<void> {
-  await updateTask(id, { dueDate: todayLocalDate(), inbox: false })
+  await updateTask(id, { dueDate: todayLocalDate(), inbox: false, manualOrder: null })
 }
 
 /**
@@ -163,49 +170,62 @@ export function byPosition(a: Task, b: Task): number {
 }
 
 /**
- * Порядок открытых задач в любом списке: сначала те, у кого есть срок, —
- * по дате, ближайший сверху; потом всё остальное — ручным порядком.
+ * Порядок открытых задач в любом списке — одно число на задачу, `sortKey`.
  *
- * Почему именно так: срок — единственное, что в задаче объективно, и
- * держать его в голове, листая список, не нужно. Обратная сторона — внутри
- * группы со сроком ручная перестановка ничего не решает: там порядок задаёт
- * дата, а `position` остаётся только разделителем задач на один и тот же
- * день. Руками переставляются задачи без срока (см. `positionForDrop`).
+ * По умолчанию место считается само: задачи со сроком — по дате, ближайшая
+ * сверху; без срока — ниже всех со сроком, новые сверху. Но если задачу
+ * переставили руками (`manualOrder`), ручное место сильнее даты:
+ * перетащила выше просроченной — там она и стоит. Сбрасывается ручное
+ * место, только когда задаче меняют срок: новый срок — новый повод
+ * поставить её по дате.
+ *
+ * Почему одно число, а не «сначала по дате, потом по ручному порядку»:
+ * при двух критериях ручная перестановка внутри задач со сроком ничего бы
+ * не решала — дата всё равно перебивала бы. Так было в первой версии, и
+ * в «Делать», где срок есть у всех, карточки просто не переставлялись.
+ * Когда и дата, и ручное место лежат на одной числовой оси, бросить
+ * карточку можно куда угодно: ей достаётся середина между ключами соседей.
+ *
+ * Ось: дата — номер дня (≈ 20 000 для наших лет); бессрочные — далеко
+ * ниже, `UNDATED_BASE + position` (position у новых `-Date.now()`, то есть
+ * чем новее, тем меньше ключ и тем выше среди бессрочных).
  */
+const UNDATED_BASE = 1e13
+
+function dayNumber(date: string): number {
+  const [y, m, d] = date.split('-').map(Number)
+  return Date.UTC(y!, m! - 1, d!) / 86_400_000
+}
+
+export function sortKey(t: Task): number {
+  // `?? null`: у строк, сохранённых до появления поля, его просто нет
+  const manual = t.manualOrder ?? null
+  if (manual !== null) return manual
+  if (t.dueDate) return dayNumber(t.dueDate)
+  return UNDATED_BASE + t.position
+}
+
 export function byDue(a: Task, b: Task): number {
-  if (a.dueDate !== b.dueDate) {
-    if (a.dueDate === null) return 1
-    if (b.dueDate === null) return -1
-    return a.dueDate.localeCompare(b.dueDate)
-  }
-  return byPosition(a, b)
+  return sortKey(a) - sortKey(b) || byPosition(a, b)
 }
 
 /**
- * Куда поставить позицию задачи, которую бросили на место `index` в списке
+ * Ручное место для задачи, которую бросили на место `index` в списке
  * `siblings` (тот же список, что на экране, но без самой перетаскиваемой
- * задачи). Чистая функция — её и тестируем.
- *
- * Соседей берём не как попало, а внутри своей группы сортировки: у задачи
- * без срока соседями могут быть только такие же бессрочные. Иначе середина
- * между позициями задачи со сроком и без него дала бы число, не связанное с
- * порядком бессрочных, и карточка прыгнула бы не туда.
+ * задачи). null — список пуст, ставить не между кем: пусть место
+ * считается само. Чистая функция — её и тестируем.
  *
  * Дробная середина, а не перенумерация списка: перенумеровать — значит
  * пометить dirty все соседние строки и погнать их в синк на каждое
  * перетаскивание.
  */
-export function positionForDrop(task: Task, siblings: Task[], index: number): number {
-  const sameGroup = (t: Task) => (task.dueDate === null) === (t.dueDate === null)
-  const group = siblings.filter(sameGroup)
-  // Сколько «своих» стоит выше места, куда бросили.
-  const above = siblings.slice(0, index).filter(sameGroup).length
-  const prev = group[above - 1]
-  const next = group[above]
-  if (prev && next) return (prev.position + next.position) / 2
-  if (next) return next.position - 1
-  if (prev) return prev.position + 1
-  return task.position
+export function orderForDrop(siblings: Task[], index: number): number | null {
+  const prev = siblings[index - 1]
+  const next = siblings[index]
+  if (prev && next) return (sortKey(prev) + sortKey(next)) / 2
+  if (next) return sortKey(next) - 1
+  if (prev) return sortKey(prev) + 1
+  return null
 }
 
 /**
@@ -214,9 +234,9 @@ export function positionForDrop(task: Task, siblings: Task[], index: number): nu
  */
 export async function reorderTask(task: Task, list: Task[], index: number): Promise<void> {
   const siblings = list.filter((t) => t.id !== task.id)
-  const position = positionForDrop(task, siblings, index)
-  if (position === task.position) return
-  await updateTask(task.id, { position })
+  const manualOrder = orderForDrop(siblings, index)
+  if (manualOrder === null || manualOrder === task.manualOrder) return
+  await updateTask(task.id, { manualOrder })
 }
 
 /** Сделанные — свежие сверху. */

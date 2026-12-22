@@ -1,4 +1,4 @@
-import { bigint, boolean, index, integer, pgTable, primaryKey, real, serial, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
+import { bigint, boolean, doublePrecision, index, integer, pgTable, primaryKey, serial, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
 
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
@@ -108,12 +108,15 @@ export const directions = pgTable(
     /** 'year' — в этом году; 'someday' — когда-нибудь. Дедлайнов у направлений нет. */
     horizon: text('horizon').notNull().default('year'),
     /**
-     * Ручной порядок в списке. real, а не integer: вставка между соседями —
+     * Ручной порядок в списке. double precision, а не real: у real (float4)
+     * около 7 значащих цифр, а позиция новых — `-Date.now()` (13 цифр), и
+     * задачи, созданные с разницей в пару минут, сливались в одно число.
+     * Дробное, а не integer: вставка между соседями —
      * это среднее их позиций, без перенумерации всего списка (и, что важнее
      * для синка, без правки чужих строк, которых на этом устройстве может
      * не быть).
      */
-    position: real('position').notNull().default(0),
+    position: doublePrecision('position').notNull().default(0),
     /** Убрано в архив — задачи остаются, карточка уходит из списка. */
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     ...syncColumns,
@@ -155,7 +158,14 @@ export const tasks = pgTable(
     doneAt: timestamp('done_at', { withTimezone: true }),
     /** Ещё не разобрана: прилетела в инбокс одним полем, без важности и даты. */
     inbox: boolean('inbox').notNull().default(true),
-    position: real('position').notNull().default(0),
+    position: doublePrecision('position').notNull().default(0),
+    /**
+     * Место, куда задачу поставили руками (перетаскиванием). Пусто — место
+     * считается само: по сроку, а без срока — по `position`. Ручное место
+     * сильнее даты: перетащила выше просроченной — там и стоит
+     * (README «Порядок задач»).
+     */
+    manualOrder: doublePrecision('manual_order'),
     /**
      * Повтор: 'daily' | 'everyN:3' | 'weekly:1,3,5' (1 — понедельник) |
      * 'monthly:15'. Пусто — разовая. Следующая задача создаётся при закрытии
@@ -182,7 +192,7 @@ export const subtasks = pgTable(
       .references(() => tasks.id),
     title: text('title').notNull(),
     doneAt: timestamp('done_at', { withTimezone: true }),
-    position: real('position').notNull().default(0),
+    position: doublePrecision('position').notNull().default(0),
     ...syncColumns,
   },
   (t) => [index('subtasks_user_sync_idx').on(t.userId, t.serverUpdatedAt)],

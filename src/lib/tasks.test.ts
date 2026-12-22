@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Task } from './db'
-import { byDue, daysInWork, positionForDrop } from './tasks'
+import { byDue, daysInWork, orderForDrop } from './tasks'
 
 function task(fields: Partial<Task> = {}): Task {
   return {
@@ -15,6 +15,7 @@ function task(fields: Partial<Task> = {}): Task {
     doneAt: null,
     inbox: false,
     position: 0,
+    manualOrder: null,
     repeatRule: null,
     repeatFrom: null,
     createdAt: '2026-12-01T10:00:00.000Z',
@@ -55,56 +56,66 @@ describe('byDue', () => {
   })
 })
 
-describe('positionForDrop', () => {
-  const a = task({ title: 'a', position: 10 })
-  const b = task({ title: 'b', position: 20 })
-  const c = task({ title: 'c', position: 30 })
-
-  it('между соседями — середина', () => {
-    const moved = task({ position: 100 })
-    expect(positionForDrop(moved, [a, b, c], 1)).toBe(15)
-    expect(positionForDrop(moved, [a, b, c], 2)).toBe(25)
-  })
-
-  it('в начало — меньше первого', () => {
-    expect(positionForDrop(task({ position: 100 }), [a, b, c], 0)).toBeLessThan(a.position)
-  })
-
-  it('в конец — больше последнего', () => {
-    expect(positionForDrop(task({ position: 0 }), [a, b, c], 3)).toBeGreaterThan(c.position)
-  })
-
-  it('в пустой список — позиция не меняется', () => {
-    const moved = task({ position: 7 })
-    expect(positionForDrop(moved, [], 0)).toBe(7)
-  })
+describe('orderForDrop и ручной порядок', () => {
+  const sorted = (list: Task[]) => [...list].sort(byDue).map((t) => t.title)
 
   /**
-   * Главное, ради чего функция отдельная: соседи считаются внутри своей
-   * группы сортировки. Бессрочную задачу нельзя ставить «между» задачами со
-   * сроком — их порядок всё равно задаёт дата, и середина их позиций к
-   * порядку бессрочных отношения не имеет.
+   * Ровно то, на что жаловались: в «Делать» срок есть у всех, и карточка
+   * не переставлялась — дата перебивала ручное место.
    */
-  it('бессрочная задача считает соседей только среди бессрочных', () => {
-    const dated1 = task({ title: 'd1', dueDate: '2027-01-01', position: 1000 })
-    const dated2 = task({ title: 'd2', dueDate: '2027-01-02', position: 2000 })
-    const free1 = task({ title: 'f1', position: 10 })
-    const free2 = task({ title: 'f2', position: 20 })
-    const siblings = [dated1, dated2, free1, free2]
-    const moved = task({ title: 'moved', position: 999 })
+  it('задачу можно поставить выше просроченной', () => {
+    const overdue = task({ title: 'просрочена', dueDate: '2026-12-20' })
+    const today = task({ title: 'сегодня', dueDate: '2026-12-22' })
+    const later = task({ title: 'через неделю', dueDate: '2026-12-29' })
+    const list = [overdue, today, later]
+    expect(sorted(list)).toEqual(['просрочена', 'сегодня', 'через неделю'])
 
-    // Бросили между f1 и f2 — индекс 3 в общем списке.
-    expect(positionForDrop(moved, siblings, 3)).toBe(15)
-    // Бросили выше всех — выше f1, а не выше задач со сроком.
-    expect(positionForDrop(moved, siblings, 0)).toBe(9)
+    // Тащим «через неделю» на самый верх: соседи без неё, место 0.
+    const siblings = [overdue, today]
+    later.manualOrder = orderForDrop(siblings, 0)
+    expect(sorted(list)).toEqual(['через неделю', 'просрочена', 'сегодня'])
   })
 
-  it('задача со сроком считает соседей только среди задач со сроком', () => {
-    const dated1 = task({ dueDate: '2027-01-01', position: 1000 })
-    const dated2 = task({ dueDate: '2027-01-02', position: 2000 })
-    const free = task({ position: 10 })
-    const moved = task({ dueDate: '2027-01-03', position: 5 })
-    expect(positionForDrop(moved, [dated1, dated2, free], 1)).toBe(1500)
+  it('между двумя задачами со сроком — встаёт ровно между ними', () => {
+    const a = task({ title: 'a', dueDate: '2026-12-20' })
+    const b = task({ title: 'b', dueDate: '2026-12-21' })
+    const c = task({ title: 'c', dueDate: '2026-12-30' })
+    c.manualOrder = orderForDrop([a, b], 1)
+    expect(sorted([a, b, c])).toEqual(['a', 'c', 'b'])
+  })
+
+  it('задачу без срока можно поставить выше задач со сроком', () => {
+    const dated = task({ title: 'со сроком', dueDate: '2026-12-22' })
+    const free = task({ title: 'без срока', position: -5 })
+    free.manualOrder = orderForDrop([dated], 0)
+    expect(sorted([dated, free])).toEqual(['без срока', 'со сроком'])
+  })
+
+  it('в конец — ниже последнего', () => {
+    const a = task({ title: 'a', dueDate: '2026-12-20' })
+    const b = task({ title: 'b', position: 3 })
+    const moved = task({ title: 'moved', dueDate: '2026-12-19' })
+    moved.manualOrder = orderForDrop([a, b], 2)
+    expect(sorted([a, b, moved])).toEqual(['a', 'b', 'moved'])
+  })
+
+  it('в пустой список — ручного места нет, встаёт по сроку', () => {
+    expect(orderForDrop([], 0)).toBeNull()
+  })
+
+  it('без ручного места новые задачи встают по сроку, а не в конец', () => {
+    const pinned = task({ title: 'закреплена', dueDate: '2026-12-29' })
+    const a = task({ title: 'a', dueDate: '2026-12-20' })
+    pinned.manualOrder = orderForDrop([a], 0) // выше a
+    const fresh = task({ title: 'новая', dueDate: '2026-12-25' })
+    expect(sorted([pinned, a, fresh])).toEqual(['закреплена', 'a', 'новая'])
+  })
+
+  it('строка без поля manualOrder (сохранена до его появления) сортируется по сроку', () => {
+    const legacy = task({ title: 'старая', dueDate: '2026-12-25' }) as Partial<Task> & Task
+    delete (legacy as Partial<Task>).manualOrder
+    const a = task({ title: 'a', dueDate: '2026-12-20' })
+    expect(sorted([legacy, a])).toEqual(['a', 'старая'])
   })
 })
 

@@ -14,7 +14,7 @@ import {
   byDue,
   markReviewed,
   moveToQuadrant,
-  positionForDrop,
+  orderForDrop,
   reorderTask,
   updateTask,
 } from '../lib/tasks'
@@ -90,36 +90,34 @@ async function reviewed(task: Task) {
 const moving = ref<Task | null>(null)
 
 /**
- * Бросили карточку. Два разных случая в одном жесте:
+ * Бросили карточку (или выбрали квадрант списком — тогда `index` null).
  *
- * — в другой квадрант: меняем важность и срочность, заодно ставим позицию
- *   по месту, куда бросили;
- * — в свой же квадрант: это перестановка внутри блока, трогаем только
- *   позицию. Отменять её плашкой не предлагаем — вернуть перетаскиванием
+ * — В свой же квадрант: перестановка внутри блока, трогаем только ручное
+ *   место. Отменять её плашкой не предлагаем — вернуть перетаскиванием
  *   быстрее, чем прочитать предложение.
+ * — В другой квадрант: меняем важность и срочность, а место — то, куда
+ *   бросили. При выборе списком места нет: задача встаёт по сроку.
+ *
+ * Задача из инбокса ещё ни в каком квадранте не лежит, даже если по
+ * важности и сроку ей «положен» именно этот. Иначе бросок туда считался бы
+ * перестановкой, и она так и оставалась бы в инбоксе.
  */
-async function drop(task: Task, quadrant: Quadrant, index: number) {
-  const from = quadrantOf(task, urgentDays.value)
+async function drop(task: Task, quadrant: Quadrant, index: number | null) {
+  const from = task.inbox ? null : quadrantOf(task, urgentDays.value)
   if (from === quadrant) {
-    await reorderTask(task, byQuadrant.value[quadrant], index)
+    if (index !== null) await reorderTask(task, byQuadrant.value[quadrant], index)
     return
   }
   const before = {
     important: task.important,
     urgentManual: task.urgentManual,
     inbox: task.inbox,
-    position: task.position,
+    manualOrder: task.manualOrder ?? null,
   }
-  const position = positionForDrop(task, byQuadrant.value[quadrant], index)
-  await moveToQuadrant(task, quadrant, urgentDays.value, position)
+  const manualOrder = index === null ? null : orderForDrop(byQuadrant.value[quadrant], index)
+  await moveToQuadrant(task, quadrant, urgentDays.value, manualOrder)
   const title = QUADRANTS.find((q) => q.key === quadrant)?.title ?? ''
   offerUndo(`«${task.title}» → ${title}`, () => updateTask(task.id, before))
-}
-
-/** Выбор квадранта списком (короткий тап по ручке) — место не задаёт. */
-async function move(task: Task, quadrant: Quadrant) {
-  if (quadrantOf(task, urgentDays.value) === quadrant) return // не сдвинулась
-  await drop(task, quadrant, byQuadrant.value[quadrant].length)
 }
 
 const { dragging, over, overIndex, point, startDrag } = useDragToQuadrant({
@@ -130,7 +128,7 @@ const { dragging, over, overIndex, point, startDrag } = useDragToQuadrant({
 async function pick(quadrant: Quadrant) {
   const task = moving.value
   moving.value = null
-  if (task) await move(task, quadrant)
+  if (task) await drop(task, quadrant, null)
 }
 
 // --- форма ---------------------------------------------------------------

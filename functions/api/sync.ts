@@ -31,6 +31,8 @@ interface WireTask {
   doneAt: string | null
   inbox: boolean
   position: number
+  /** Ручное место в списке; null — по сроку. */
+  manualOrder: number | null
   repeatRule: string | null
   repeatFrom: string | null
   createdAt: string
@@ -140,6 +142,7 @@ function wireTask(t: typeof tasks.$inferSelect) {
     doneAt: t.doneAt?.toISOString() ?? null,
     inbox: t.inbox,
     position: t.position,
+    manualOrder: t.manualOrder,
     repeatRule: t.repeatRule,
     repeatFrom: t.repeatFrom,
     createdAt: t.createdAt.toISOString(),
@@ -329,6 +332,8 @@ async function upsertTasks(db: Db, userId: number, rows: WireTask[]): Promise<st
         doneAt: t.doneAt ? new Date(t.doneAt) : null,
         inbox: t.inbox,
         position: t.position,
+        // ?? null: старый клиент поля не шлёт, undefined в insert — это DEFAULT
+        manualOrder: t.manualOrder ?? null,
         repeatRule: t.repeatRule,
         repeatFrom: t.repeatFrom,
         createdAt: new Date(t.createdAt),
@@ -350,6 +355,7 @@ async function upsertTasks(db: Db, userId: number, rows: WireTask[]): Promise<st
         doneAt: sql`excluded.done_at`,
         inbox: sql`excluded.inbox`,
         position: sql`excluded.position`,
+        manualOrder: sql`excluded.manual_order`,
         repeatRule: sql`excluded.repeat_rule`,
         repeatFrom: sql`excluded.repeat_from`,
         updatedAt: sql`excluded.updated_at`,

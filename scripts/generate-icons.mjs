@@ -1,5 +1,7 @@
-// Иконка приложения. Источник — scripts/assets/icon-source.png (квадрат).
-// Сейчас это временная заглушка, будет заменена, когда устоится интерфейс.
+// Иконка приложения. Источник — scripts/assets/icon-source.png (квадрат
+// 1024): матрица одним цветом на индиго-градиенте, выделена клетка
+// «Планировать» — главный квадрант. Прежняя четырёхцветная заглушка
+// раздражала.
 // Генерирует всё, что ссылается манифест и index.html: favicon.svg (raster
 // внутри svg-обёртки — простой способ не городить растровый .ico),
 // apple-touch-icon.png, icons/*.png.
@@ -13,24 +15,19 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const publicDir = path.join(__dirname, '..', 'public')
 const sourcePng = path.join(__dirname, 'assets', 'icon-source.png')
 
-// Фон фото — используется как поле вокруг картинки в maskable-варианте
-// (Android может обрезать иконку в круг, поэтому там нужен запас по краям).
-const BG = '#111115'
-
 async function squarePng(file, size) {
   await sharp(sourcePng).resize(size, size).png().toFile(path.join(publicDir, file))
   console.log('generated', file)
 }
 
-/** Контент занимает ~72% канвы — безопасная зона под маску-круг Android. */
+/**
+ * Android может обрезать иконку в круг. Фон у нас — градиент во всю
+ * площадь, а марка занимает середину (~55% стороны) и в безопасную зону
+ * круга (80%) помещается сама. Поэтому maskable — та же картинка, без
+ * поля вокруг: поле другого цвета выглядело бы рамкой.
+ */
 async function maskablePng(file, size) {
-  const inner = Math.round(size * 0.72)
-  const mark = await sharp(sourcePng).resize(inner, inner).png().toBuffer()
-  await sharp({ create: { width: size, height: size, channels: 4, background: BG } })
-    .composite([{ input: mark, gravity: 'center' }])
-    .png()
-    .toFile(path.join(publicDir, file))
-  console.log('generated', file)
+  await squarePng(file, size)
 }
 
 await mkdir(path.join(publicDir, 'icons'), { recursive: true })
