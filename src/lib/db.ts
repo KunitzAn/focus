@@ -57,6 +57,11 @@ export interface Task {
    * сроку). Число лежит в том же пространстве, что `sortKey` в tasks.ts.
    */
   manualOrder: number | null
+  /**
+   * Место внутри блока на «Сегодня», куда задачу поставили руками; null —
+   * не двигали. Отдельно от `manualOrder`: то место — в матрице, на оси дат.
+   */
+  todayOrder: number | null
   /** 'daily' | 'everyN:3' | 'weekly:1,3,5' | 'monthly:15'; пусто — разовая. */
   repeatRule: string | null
   repeatFrom: string | null

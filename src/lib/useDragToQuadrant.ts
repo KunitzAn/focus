@@ -1,4 +1,4 @@
-import { onScopeDispose, ref } from 'vue'
+import { onScopeDispose, ref, shallowRef } from 'vue'
 import type { Task } from './db'
 import type { Quadrant } from './urgency'
 
@@ -24,6 +24,9 @@ import type { Quadrant } from './urgency'
  * Жест решает сразу две задачи: в какой квадрант положить и на какое место
  * внутри него. Поэтому вместе с квадрантом считаем `overIndex` — номер
  * места среди карточек этого квадранта, куда встанет задача.
+ *
+ * На «Сегодня» тот же жест переставляет карточки внутри блока: зоны там —
+ * блоки экрана, а не квадранты. Поэтому зона — любая строка из `data-zone`.
  */
 
 /** Сдвиг, после которого жест считается перетаскиванием, а не тапом. */
@@ -32,14 +35,16 @@ const DRAG_THRESHOLD_PX = 6
 const EDGE_PX = 96
 const SCROLL_STEP_PX = 14
 
-export function useDragToQuadrant(options: {
-  onDrop: (task: Task, quadrant: Quadrant, index: number) => void
+export function useDragToQuadrant<Zone extends string = Quadrant>(options: {
+  onDrop: (task: Task, zone: Zone, index: number) => void
+  /** Можно ли бросить задачу в эту зону; не передали — можно в любую. */
+  accepts?: (task: Task, zone: Zone) => boolean
   onTap: (task: Task) => void
 }) {
   /** Задача под пальцем; null — ничего не тащим. */
   const dragging = ref<Task | null>(null)
-  /** Квадрант, над которым сейчас палец, — его подсвечиваем. */
-  const over = ref<Quadrant | null>(null)
+  /** Зона (квадрант), над которой сейчас палец, — её подсвечиваем. */
+  const over = shallowRef<Zone | null>(null)
   /**
    * Место внутри этого квадранта: перед какой по счёту карточкой (не считая
    * саму перетаскиваемую) встанет задача. По нему рисуем полоску-разделитель
@@ -61,10 +66,12 @@ export function useDragToQuadrant(options: {
    * снятым координатам секций: список прокручивается прямо во время
    * перетаскивания, и запомненные прямоугольники сразу врут.
    */
-  function quadrantAt(x: number, y: number): Quadrant | null {
+  function zoneAt(x: number, y: number): Zone | null {
     const el = document.elementFromPoint(x, y)
-    const holder = el?.closest<HTMLElement>('[data-quadrant]')
-    return (holder?.dataset.quadrant as Quadrant | undefined) ?? null
+    const holder = el?.closest<HTMLElement>('[data-zone]')
+    const zone = (holder?.dataset.zone as Zone | undefined) ?? null
+    if (zone && candidate && options.accepts && !options.accepts(candidate, zone)) return null
+    return zone
   }
 
   /**
@@ -76,8 +83,8 @@ export function useDragToQuadrant(options: {
    * Координаты берём живьём (`getBoundingClientRect` на каждое движение) по
    * той же причине, что и квадрант: список едет под пальцем.
    */
-  function indexAt(quadrant: Quadrant, y: number): number {
-    const holder = document.querySelector<HTMLElement>(`[data-quadrant="${quadrant}"]`)
+  function indexAt(zone: Zone, y: number): number {
+    const holder = document.querySelector<HTMLElement>(`[data-zone="${zone}"]`)
     if (!holder) return 0
     const cards = [...holder.querySelectorAll<HTMLElement>('[data-task-id]')].filter(
       (el) => el.dataset.taskId !== candidate?.id,
@@ -90,9 +97,9 @@ export function useDragToQuadrant(options: {
   }
 
   function updateTarget(x: number, y: number) {
-    const quadrant = quadrantAt(x, y)
-    over.value = quadrant
-    overIndex.value = quadrant ? indexAt(quadrant, y) : 0
+    const zone = zoneAt(x, y)
+    over.value = zone
+    overIndex.value = zone ? indexAt(zone, y) : 0
   }
 
   function autoScroll(y: number) {
@@ -136,7 +143,7 @@ export function useDragToQuadrant(options: {
     if (!task) return
     if (!wasDrag) options.onTap(task)
     else if (target) options.onDrop(task, target, index)
-    // Отпустили мимо квадрантов — ничего не меняем.
+    // Отпустили мимо зон — ничего не меняем.
   }
 
   function onPointerCancel(e: PointerEvent) {

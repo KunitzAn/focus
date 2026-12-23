@@ -161,7 +161,7 @@ const counts = computed(
  * иначе до «Когда-нибудь» приходится листать весь экран.
  */
 function scrollToQuadrant(quadrant: Quadrant) {
-  const el = document.querySelector(`[data-quadrant="${quadrant}"]`)
+  const el = document.querySelector(`[data-zone="${quadrant}"]`)
   el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 </script>
@@ -225,13 +225,13 @@ function scrollToQuadrant(quadrant: Quadrant) {
         </div>
       </section>
 
-      <!-- data-quadrant: по нему useDragToQuadrant находит зону под пальцем
+      <!-- data-zone: по нему useDragToQuadrant находит зону под пальцем
            через elementFromPoint. min-h, чтобы в пустой квадрант было куда
            целиться -->
       <section
         v-for="q in QUADRANTS"
         :key="q.key"
-        :data-quadrant="q.key"
+        :data-zone="q.key"
         class="flex flex-col gap-2 rounded-3xl p-2 -mx-2 border-2 border-transparent transition-colors scroll-mt-3"
         :class="over === q.key ? 'border-dashed' : ''"
         :style="

@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { vAutoAnimate } from '@formkit/auto-animate/vue'
 import { ArrowRight, ChevronRight, Inbox, Plus } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import TaskRow from '../components/TaskRow.vue'
 import TaskSheet from '../components/TaskSheet.vue'
+import TodayBlock from '../components/TodayBlock.vue'
 import { capitalizeFirst, formatDateWithWeekday, isOverdue, shiftDate, todayLocalDate } from '../lib/date'
 import { db, type Task } from '../lib/db'
-import { addToInbox, alive, byDoneDesc, byDue, moveToToday } from '../lib/tasks'
+import { addToInbox, alive, byDoneDesc, byToday, reorderToday } from '../lib/tasks'
+import { useDragToQuadrant } from '../lib/useDragToQuadrant'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 /**
@@ -24,21 +25,21 @@ const today = todayLocalDate()
 // Взятое в работу — над всем остальным: это то, что уже начато, и бросать
 // его хуже, чем не начинать. Задачи отсюда не повторяются ниже, иначе одна
 // и та же карточка висела бы на экране дважды.
-const doing = computed(() => open.value.filter((t) => t.startedAt).sort(byDue))
+const doing = computed(() => open.value.filter((t) => t.startedAt).sort(byToday))
 const rest = computed(() => open.value.filter((t) => !t.startedAt))
 
-const overdue = computed(() => rest.value.filter((t) => t.dueDate && isOverdue(t.dueDate)).sort(byDue))
-const dueToday = computed(() => rest.value.filter((t) => t.dueDate === today).sort(byDue))
+const overdue = computed(() => rest.value.filter((t) => t.dueDate && isOverdue(t.dueDate)).sort(byToday))
+const dueToday = computed(() => rest.value.filter((t) => t.dueDate === today).sort(byToday))
 // В пятницу «завтра» — это суббота, а планируешь обычно сразу выходные,
 // поэтому блок захватывает оба дня и называется «Выходные».
 const isFriday = new Date().getDay() === 5
 const aheadDates = isFriday ? [shiftDate(today, 1), shiftDate(today, 2)] : [shiftDate(today, 1)]
 const aheadLabel = isFriday ? 'Выходные' : 'Завтра'
 const dueTomorrow = computed(() =>
-  rest.value.filter((t) => t.dueDate && aheadDates.includes(t.dueDate)).sort(byDue),
+  rest.value.filter((t) => t.dueDate && aheadDates.includes(t.dueDate)).sort(byToday),
 )
 const importantNoDate = computed(() =>
-  rest.value.filter((t) => t.important && !t.dueDate && !t.inbox).sort(byDue),
+  rest.value.filter((t) => t.important && !t.dueDate && !t.inbox).sort(byToday),
 )
 const inboxCount = computed(() => open.value.filter((t) => t.inbox).length)
 
@@ -121,6 +122,26 @@ async function capture() {
   await addToInbox(title)
 }
 
+// --- перестановка ---------------------------------------------------------
+type Zone = 'doing' | 'overdue' | 'today' | 'tomorrow' | 'important'
+const zones = computed<Record<Zone, Task[]>>(() => ({
+  doing: doing.value,
+  overdue: overdue.value,
+  today: dueToday.value,
+  tomorrow: dueTomorrow.value,
+  important: importantNoDate.value,
+}))
+
+/**
+ * Только внутри своего блока: блок определяется сроком и статусом, и бросок
+ * в чужой менял бы их незаметно. Для этого есть кнопки в строке и форма.
+ */
+const { dragging, over, overIndex, point, startDrag } = useDragToQuadrant<Zone>({
+  accepts: (task, zone) => zones.value[zone].some((t) => t.id === task.id),
+  onDrop: (task, zone, index) => void reorderToday(task, zones.value[zone], index),
+  onTap: openTask,
+})
+
 // --- форма ----------------------------------------------------------------
 const sheetOpen = ref(false)
 const editing = ref<Task | null>(null)
@@ -201,9 +222,16 @@ function openNew() {
 
       <section v-if="doing.length" class="flex flex-col gap-2">
         <h2 class="label-section text-doing px-1">В работе</h2>
-        <div v-auto-animate class="flex flex-col gap-2">
-          <TaskRow v-for="task in doing" :key="task.id" :task="task" @open="openTask" />
-        </div>
+        <TodayBlock
+          zone="doing"
+          :tasks="doing"
+          color="var(--doing)"
+          :dragging="dragging"
+          :over="over"
+          :over-index="overIndex"
+          @open="openTask"
+          @grab="startDrag"
+        />
         <p v-if="doing.length > DOING_LIMIT" class="text-xs text-muted px-1 leading-snug">
           Взято сразу {{ doing.length }}. Что-то из этого стоит отложить — закончится быстрее.
         </p>
@@ -211,25 +239,31 @@ function openNew() {
 
       <section v-if="overdue.length" class="flex flex-col gap-2">
         <h2 class="label-section text-do px-1">Просрочено</h2>
-        <div v-auto-animate class="flex flex-col gap-2">
-          <div v-for="task in overdue" :key="task.id" class="flex flex-col gap-1">
-            <TaskRow :task="task" @open="openTask" />
-            <button
-              type="button"
-              @click="moveToToday(task.id)"
-              class="self-end text-[0.6875rem] text-muted px-2 py-0.5 tappable"
-            >
-              Перенести на сегодня
-            </button>
-          </div>
-        </div>
+        <TodayBlock
+          zone="overdue"
+          :tasks="overdue"
+          color="var(--do)"
+          :dragging="dragging"
+          :over="over"
+          :over-index="overIndex"
+          can-move-to-today
+          @open="openTask"
+          @grab="startDrag"
+        />
       </section>
 
       <section v-if="dueToday.length" class="flex flex-col gap-2">
         <h2 class="label-section text-muted px-1">На сегодня</h2>
-        <div v-auto-animate class="flex flex-col gap-2">
-          <TaskRow v-for="task in dueToday" :key="task.id" :task="task" @open="openTask" />
-        </div>
+        <TodayBlock
+          zone="today"
+          :tasks="dueToday"
+          color="var(--accent)"
+          :dragging="dragging"
+          :over="over"
+          :over-index="overIndex"
+          @open="openTask"
+          @grab="startDrag"
+        />
       </section>
 
       <div v-if="empty" class="glass rounded-3xl py-10 px-6 text-center">
@@ -253,25 +287,32 @@ function openNew() {
           />
           {{ aheadLabel }} · {{ dueTomorrow.length }}
         </button>
-        <div v-if="tomorrowOpen" v-auto-animate class="flex flex-col gap-2">
-          <div v-for="task in dueTomorrow" :key="task.id" class="flex flex-col gap-1">
-            <TaskRow :task="task" @open="openTask" />
-            <button
-              type="button"
-              @click="moveToToday(task.id)"
-              class="self-end text-[0.6875rem] text-muted px-2 py-0.5 tappable"
-            >
-              Перенести на сегодня
-            </button>
-          </div>
-        </div>
+        <TodayBlock
+          v-if="tomorrowOpen"
+          zone="tomorrow"
+          :tasks="dueTomorrow"
+          color="var(--accent)"
+          :dragging="dragging"
+          :over="over"
+          :over-index="overIndex"
+          can-move-to-today
+          @open="openTask"
+          @grab="startDrag"
+        />
       </section>
 
       <section v-if="importantNoDate.length" class="flex flex-col gap-2">
         <h2 class="label-section text-plan px-1">Важное без срока</h2>
-        <div v-auto-animate class="flex flex-col gap-2">
-          <TaskRow v-for="task in importantNoDate" :key="task.id" :task="task" @open="openTask" />
-        </div>
+        <TodayBlock
+          zone="important"
+          :tasks="importantNoDate"
+          color="var(--plan)"
+          :dragging="dragging"
+          :over="over"
+          :over-index="overIndex"
+          @open="openTask"
+          @grab="startDrag"
+        />
       </section>
 
       <details v-if="doneToday.length" class="glass rounded-3xl p-3">
@@ -282,6 +323,19 @@ function openNew() {
           <TaskRow v-for="task in doneToday" :key="task.id" :task="task" @open="openTask" />
         </div>
       </details>
+    </div>
+
+    <!-- «Призрак» под пальцем, как в матрице; pointer-events-none обязателен -->
+    <div
+      v-if="dragging"
+      class="fixed z-50 pointer-events-none -translate-x-1/2 -translate-y-1/2 -rotate-2 max-w-[70vw] rounded-2xl bg-card-solid border border-line px-3.5 py-2.5 text-sm font-medium text-ink truncate"
+      :style="{
+        left: `${point.x}px`,
+        top: `${point.y}px`,
+        boxShadow: '0 16px 40px -8px rgb(40 35 80 / 0.45)',
+      }"
+    >
+      {{ dragging.title }}
     </div>
 
     <TaskSheet :open="sheetOpen" :task="editing" @close="sheetOpen = false" />

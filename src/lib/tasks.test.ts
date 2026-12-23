@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Task } from './db'
-import { byDue, daysInWork, orderForDrop } from './tasks'
+import { byDue, byToday, daysInWork, orderForDrop, pinsForDrop } from './tasks'
 
 function task(fields: Partial<Task> = {}): Task {
   return {
@@ -16,6 +16,7 @@ function task(fields: Partial<Task> = {}): Task {
     inbox: false,
     position: 0,
     manualOrder: null,
+    todayOrder: null,
     repeatRule: null,
     repeatFrom: null,
     createdAt: '2026-12-01T10:00:00.000Z',
@@ -116,6 +117,78 @@ describe('orderForDrop и ручной порядок', () => {
     delete (legacy as Partial<Task>).manualOrder
     const a = task({ title: 'a', dueDate: '2026-12-20' })
     expect(sorted([legacy, a])).toEqual(['a', 'старая'])
+  })
+})
+
+describe('порядок на «Сегодня»', () => {
+  const day = '2026-12-23'
+  const sorted = (list: Task[]) => [...list].sort(byToday)
+  const titles = (list: Task[]) => sorted(list).map((t) => t.title)
+  /** Бросок: применяем новые места так же, как reorderToday. */
+  function drop(list: Task[], moved: Task, index: number): Map<string, number> {
+    const changes = pinsForDrop(sorted(list), moved, index)
+    for (const t of list) t.todayOrder = changes.get(t.id) ?? t.todayOrder
+    return changes
+  }
+  function sample() {
+    const star = task({ title: 'звезда', dueDate: day, important: true, position: 9 })
+    const b = task({ title: 'b', dueDate: day, position: 1 })
+    const c = task({ title: 'c', dueDate: day, position: 2 })
+    return { star, b, c, list: [c, b, star] }
+  }
+
+  it('передвинутое, потом звёзды, потом остальное', () => {
+    const { c, list } = sample()
+    expect(titles(list)).toEqual(['звезда', 'b', 'c'])
+    c.todayOrder = 1
+    expect(titles(list)).toEqual(['c', 'звезда', 'b'])
+  })
+
+  it('звезда важнее более раннего срока', () => {
+    const early = task({ title: 'ранняя', dueDate: '2026-12-01' })
+    const star = task({ title: 'звезда', dueDate: '2026-12-20', important: true })
+    expect(titles([early, star])).toEqual(['звезда', 'ранняя'])
+  })
+
+  it('бросок наверх закрепляет только саму задачу', () => {
+    const { c, list } = sample()
+    expect(drop(list, c, 0).size).toBe(1)
+    expect(titles(list)).toEqual(['c', 'звезда', 'b'])
+  })
+
+  it('задача встаёт ровно туда, куда бросили, — и при одинаковом сроке', () => {
+    for (const title of ['звезда', 'b', 'c']) {
+      for (let index = 0; index < 3; index++) {
+        const { list } = sample()
+        const moved = list.find((t) => t.title === title)!
+        const expected = titles(list).filter((t) => t !== title)
+        expected.splice(index, 0, title)
+        drop(list, moved, index)
+        expect(titles(list)).toEqual(expected)
+      }
+    }
+  })
+
+  it('повторные броски и совпавшие места не ломают порядок', () => {
+    const { star, b, c, list } = sample()
+    b.todayOrder = 1
+    c.todayOrder = 1 // приехали из разных блоков
+    drop(list, star, 1)
+    expect(titles(list)).toEqual(['b', 'звезда', 'c'])
+    drop(list, c, 0)
+    expect(titles(list)).toEqual(['c', 'b', 'звезда'])
+  })
+
+  it('вернули на то же место — ничего не закрепляем', () => {
+    const { b, list } = sample()
+    expect(drop(list, b, 1).size).toBe(0)
+  })
+
+  it('строка без поля todayOrder считается непередвинутой', () => {
+    const { b, c, list } = sample()
+    delete (b as Partial<Task>).todayOrder
+    c.todayOrder = 1
+    expect(titles(list)).toEqual(['c', 'звезда', 'b'])
   })
 })
 

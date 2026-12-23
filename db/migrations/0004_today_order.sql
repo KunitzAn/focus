@@ -1,0 +1,1 @@
+ALTER TABLE "tasks" ADD COLUMN "today_order" integer;

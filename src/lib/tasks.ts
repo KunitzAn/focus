@@ -56,6 +56,7 @@ export async function createTask(fields: {
     inbox: fields.inbox ?? false,
     position: topPosition(),
     manualOrder: null,
+    todayOrder: null,
     repeatRule: null, // этап 4
     repeatFrom: null,
     createdAt: ts,
@@ -79,7 +80,11 @@ export async function updateTask(id: string, patch: Partial<Omit<Task, 'id' | 'd
  */
 export async function toggleDone(task: Task): Promise<void> {
   const done = task.doneAt ? null : now()
-  await updateTask(task.id, { doneAt: done, ...(done ? { startedAt: null } : {}) })
+  await updateTask(task.id, {
+    doneAt: done,
+    // Была «в работе» — её место на «Сегодня» относилось к тому блоку
+    ...(done && task.startedAt ? { startedAt: null, todayOrder: null } : {}),
+  })
 }
 
 /**
@@ -88,10 +93,13 @@ export async function toggleDone(task: Task): Promise<void> {
  *
  * Взялись за дело — значит разобрали: задача не может одновременно быть в
  * работе и лежать в инбоксе нетронутой.
+ *
+ * На «Сегодня» задача при этом переезжает в другой блок, поэтому ручное
+ * место из прежнего блока сбрасываем.
  */
 export async function toggleStarted(task: Task): Promise<void> {
   const started = task.startedAt ? null : now()
-  await updateTask(task.id, { startedAt: started, ...(started ? { inbox: false } : {}) })
+  await updateTask(task.id, { startedAt: started, todayOrder: null, ...(started ? { inbox: false } : {}) })
 }
 
 /** Сколько дней задача в работе; 0 — взялись сегодня. */
@@ -144,7 +152,7 @@ export async function moveToQuadrant(
  * ручное место сбрасываем: задача встаёт по новой дате.
  */
 export async function moveToToday(id: string): Promise<void> {
-  await updateTask(id, { dueDate: todayLocalDate(), inbox: false, manualOrder: null })
+  await updateTask(id, { dueDate: todayLocalDate(), inbox: false, manualOrder: null, todayOrder: null })
 }
 
 /**
@@ -237,6 +245,60 @@ export async function reorderTask(task: Task, list: Task[], index: number): Prom
   const manualOrder = orderForDrop(siblings, index)
   if (manualOrder === null || manualOrder === task.manualOrder) return
   await updateTask(task.id, { manualOrder })
+}
+
+/**
+ * Порядок внутри блока на «Сегодня»: сначала то, что поставили руками, потом
+ * важное (звезда), потом остальное. Внутри важного и остального — как везде,
+ * по сроку (`byDue`).
+ */
+export function byToday(a: Task, b: Task): number {
+  // `?? null`: у строк, сохранённых до появления поля, его просто нет
+  const pa = a.todayOrder ?? null
+  const pb = b.todayOrder ?? null
+  if (pa !== null && pb !== null) return pa - pb || byDue(a, b)
+  if (pa !== null) return -1
+  if (pb !== null) return 1
+  return Number(b.important) - Number(a.important) || byDue(a, b)
+}
+
+/**
+ * Новые ручные места после броска задачи на место `index` среди остальных
+ * карточек блока `list` (список как на экране). Возвращает только то, что
+ * изменилось: id → место.
+ *
+ * Передвинутые всегда стоят сверху, поэтому чтобы задача осталась ровно там,
+ * куда её бросили, закрепляем и всё, что оказалось над ней. Бросили наверх —
+ * закреплена только она.
+ *
+ * Нумеруем заново, а не берём середину, как в `orderForDrop`: закреплённых
+ * единицы, зато места не совпадут — а в «На сегодня» срок у всех один, и
+ * середина между равными ключами ничего бы не переставила.
+ */
+export function pinsForDrop(list: Task[], task: Task, index: number): Map<string, number> {
+  const changes = new Map<string, number>()
+  if (list.findIndex((t) => t.id === task.id) === index) return changes // вернули на место
+  const siblings = list.filter((t) => t.id !== task.id)
+  const pinned = [
+    ...siblings.slice(0, index),
+    task,
+    ...siblings.slice(index).filter((t) => (t.todayOrder ?? null) !== null),
+  ]
+  pinned.forEach((t, i) => {
+    if (t.todayOrder !== i + 1) changes.set(t.id, i + 1)
+  })
+  return changes
+}
+
+/** Переставить задачу внутри блока на «Сегодня». */
+export async function reorderToday(task: Task, list: Task[], index: number): Promise<void> {
+  const changes = pinsForDrop(list, task, index)
+  if (!changes.size) return
+  const updatedAt = now()
+  await db.transaction('rw', db.tasks, async () => {
+    for (const [id, todayOrder] of changes) await db.tasks.update(id, { todayOrder, updatedAt, dirty: true })
+  })
+  void runSync()
 }
 
 /** Сделанные — свежие сверху. */

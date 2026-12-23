@@ -87,7 +87,7 @@ async function save() {
     // Сменили срок — ручное место сбрасываем: задача встаёт по новой дате
     // (README «Порядок задач»).
     const dateChanged = fields.dueDate !== props.task.dueDate
-    await updateTask(props.task.id, { ...fields, inbox: false, ...(dateChanged ? { manualOrder: null } : {}) })
+    await updateTask(props.task.id, { ...fields, inbox: false, ...(dateChanged ? { manualOrder: null, todayOrder: null } : {}) })
   } else {
     await createTask(fields)
   }
