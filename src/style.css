@@ -191,6 +191,8 @@
 .fold {
   display: grid;
   grid-template-rows: 1fr;
+  /* Без minmax(0, …) длинное название растянуло бы блок шире экрана */
+  grid-template-columns: minmax(0, 1fr);
 }
 .fold > div {
   min-height: 0;
