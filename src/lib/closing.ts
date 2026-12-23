@@ -11,8 +11,8 @@ import type { Task } from './db'
  */
 export const SETTLE_MS = 720
 
-/** То, что `toggleDone` стирает при закрытии: без этого строка сменила бы блок. */
-type Place = Pick<Task, 'startedAt' | 'todayOrder'>
+/** То, что `toggleDone` стирает при закрытии: без этого строка могла бы сменить блок. */
+type Place = Pick<Task, 'startedAt'>
 
 const held = shallowRef(new Map<string, { place: Place; timer: ReturnType<typeof setTimeout> }>())
 
@@ -32,7 +32,7 @@ export function holdClosing(task: Task): void {
     drop(task.id)
     lastSettled.value = snapshot
   }, SETTLE_MS)
-  const place = { startedAt: task.startedAt, todayOrder: task.todayOrder ?? null }
+  const place = { startedAt: task.startedAt }
   held.value = new Map(held.value).set(task.id, { place, timer })
 }
 

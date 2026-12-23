@@ -2,6 +2,7 @@
 import { vAutoAnimate } from '@formkit/auto-animate/vue'
 import { ArrowRight, Plus } from '@lucide/vue'
 import { computed, ref } from 'vue'
+import FoldCard from '../components/FoldCard.vue'
 import IdeaSheet from '../components/IdeaSheet.vue'
 import TaskSheet from '../components/TaskSheet.vue'
 import { db, type Idea, type Task } from '../lib/db'
@@ -122,23 +123,18 @@ function plannedLabel(list: Task[]): string {
         {{ cards.planned.length ? 'Все идеи уже в планах.' : 'Пока пусто. Сюда — всё интересное, что не обязано случиться.' }}
       </p>
 
-      <details v-if="cards.planned.length" class="glass rounded-3xl p-3">
-        <summary class="label-section text-muted cursor-pointer select-none">
-          Уже в планах — {{ cards.planned.length }}
-        </summary>
-        <div class="flex flex-col gap-1 pt-2">
-          <button
-            v-for="card in cards.planned"
-            :key="card.idea.id"
-            type="button"
-            @click="openIdea(card.idea)"
-            class="px-1 py-1.5 text-left tappable"
-          >
-            <span class="block text-sm text-ink truncate">{{ card.idea.title }}</span>
-            <span class="block text-[0.6875rem] text-muted">{{ plannedLabel(card.tasks) }}</span>
-          </button>
-        </div>
-      </details>
+      <FoldCard v-if="cards.planned.length" id="ideas.planned" title="Уже в планах" :count="cards.planned.length">
+        <button
+          v-for="card in cards.planned"
+          :key="card.idea.id"
+          type="button"
+          @click="openIdea(card.idea)"
+          class="px-1 py-0.5 text-left tappable"
+        >
+          <span class="block text-sm text-ink truncate">{{ card.idea.title }}</span>
+          <span class="block text-[0.6875rem] text-muted">{{ plannedLabel(card.tasks) }}</span>
+        </button>
+      </FoldCard>
     </div>
 
     <IdeaSheet

@@ -84,7 +84,7 @@ export async function updateTask(id: string, patch: Partial<Omit<Task, 'id' | 'd
  * оставались бы в этом статусе и засоряли бы и фильтр, и счётчик.
  *
  * На экране строка ещё мгновение стоит на месте (closing.ts). Сняли галочку
- * за это время — значит промахнулись: возвращаем и «в работе», и место.
+ * за это время — значит промахнулись: возвращаем и «в работе».
  */
 export async function toggleDone(task: Task): Promise<void> {
   if (task.doneAt) {
@@ -92,11 +92,7 @@ export async function toggleDone(task: Task): Promise<void> {
     return
   }
   holdClosing(task)
-  await updateTask(task.id, {
-    doneAt: now(),
-    // Была «в работе» — её место на «Сегодня» относилось к тому блоку
-    ...(task.startedAt ? { startedAt: null, todayOrder: null } : {}),
-  })
+  await updateTask(task.id, { doneAt: now(), startedAt: null })
 }
 
 /**
@@ -106,12 +102,11 @@ export async function toggleDone(task: Task): Promise<void> {
  * Взялись за дело — значит разобрали: задача не может одновременно быть в
  * работе и лежать в инбоксе нетронутой.
  *
- * На «Сегодня» задача при этом переезжает в другой блок, поэтому ручное
- * место из прежнего блока сбрасываем.
+ * Места в списках это не меняет, поэтому `todayOrder` не трогаем.
  */
 export async function toggleStarted(task: Task): Promise<void> {
   const started = task.startedAt ? null : now()
-  await updateTask(task.id, { startedAt: started, todayOrder: null, ...(started ? { inbox: false } : {}) })
+  await updateTask(task.id, { startedAt: started, ...(started ? { inbox: false } : {}) })
 }
 
 /** Сколько дней задача в работе; 0 — взялись сегодня. */
@@ -281,6 +276,27 @@ export function isTimed(t: Task): boolean {
 
 export function byTime(a: Task, b: Task): number {
   return `${a.dueDate} ${a.dueTime}`.localeCompare(`${b.dueDate} ${b.dueTime}`) || byPosition(a, b)
+}
+
+export type TodayBlock = 'timed' | 'overdue' | 'today' | 'ahead' | 'important'
+
+/**
+ * В каком блоке «Сегодня» стоит незакрытая задача; null — её там нет.
+ * Блок решает срок, а не статус: взялась за дело — оно остаётся на месте.
+ *
+ * Статус важен только тем, кого на экране иначе не было бы (без срока и без
+ * звезды или со сроком через неделю): раз ими заняты сейчас, это дело на
+ * сегодня. Встают они по обычному порядку, то есть ниже сегодняшних.
+ */
+export function todayBlockOf(t: Task, today: string, aheadDates: string[]): TodayBlock | null {
+  if (t.dueDate) {
+    if (t.dueDate < today) return 'overdue'
+    if (t.dueDate === today) return isTimed(t) ? 'timed' : 'today'
+    if (aheadDates.includes(t.dueDate)) return 'ahead'
+  } else if (t.important && !t.inbox) {
+    return 'important'
+  }
+  return t.startedAt ? 'today' : null
 }
 
 /**

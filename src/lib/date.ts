@@ -1,10 +1,35 @@
+import { ref } from 'vue'
+
 /** `Date` → «2026-09-17» в локальной зоне (toISOString дал бы UTC и мог сдвинуть день). */
 function toLocalDateString(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+/** День по местному времени для отметки вроде `doneAt`: она в UTC, и её первые 10 знаков ночью — вчера. */
+export function localDateOf(isoTimestamp: string): string {
+  return toLocalDateString(new Date(isoTimestamp))
+}
+
+/**
+ * Какой день сейчас на экране. PWA живёт в памяти сутками, и открытое с
+ * вечера приложение после полуночи должно само перейти на новый день.
+ */
+const shownDay = ref(toLocalDateString(new Date()))
+
 export function todayLocalDate(): string {
+  // Читаем, чтобы всё, что посчитано от сегодняшней даты, пересчиталось в полночь
+  void shownDay.value
   return toLocalDateString(new Date())
+}
+
+export function checkDay(): void {
+  shownDay.value = toLocalDateString(new Date())
+}
+
+/** Раз в минуту и при возврате в приложение: во сне таймеры на iOS стоят. */
+export function watchDay(): void {
+  setInterval(checkDay, 60_000)
+  document.addEventListener('visibilitychange', checkDay)
 }
 
 /** Дата со сдвигом на days дней. */

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import autoAnimate, { type AnimationController } from '@formkit/auto-animate'
-import { ArrowRight, ChevronRight, Clock, Inbox, Settings } from '@lucide/vue'
+import { ArrowRight, Clock, Inbox, Settings } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import FoldCard from '../components/FoldCard.vue'
+import FoldSection from '../components/FoldSection.vue'
 import DayBar from '../components/motion/DayBar.vue'
 import PlusOrb from '../components/motion/PlusOrb.vue'
 import RollingNumber from '../components/motion/RollingNumber.vue'
@@ -12,55 +13,50 @@ import TaskRow from '../components/TaskRow.vue'
 import TaskSheet from '../components/TaskSheet.vue'
 import TodayBlock from '../components/TodayBlock.vue'
 import { isOpen, lastSettled } from '../lib/closing'
-import { capitalizeFirst, formatDateWithWeekday, isOverdue, shiftDate, todayLocalDate } from '../lib/date'
+import { capitalizeFirst, formatDateWithWeekday, localDateOf, shiftDate, todayLocalDate } from '../lib/date'
 import type { Task } from '../lib/db'
-import { addToInbox, alive, byDoneDesc, byTime, byToday, isTimed, reorderToday } from '../lib/tasks'
+import { addToInbox, alive, byDoneDesc, byTime, byToday, isTimed, reorderToday, todayBlockOf, type TodayBlock as Block } from '../lib/tasks'
 import { useDragToQuadrant } from '../lib/useDragToQuadrant'
 import { tasksReady, useTasks } from '../lib/useTasks'
 import { focusStickers } from '../welcome'
 
 /**
- * Главный экран. Блоки сверху вниз: по времени, в работе, просрочено, на сегодня,
- * завтра (свёрнут) и важное без даты. Последний — чтобы квадрант «Планировать» не выпадал из поля зрения:
+ * Главный экран. Блоки сверху вниз: по времени, просрочено, на сегодня,
+ * завтра (свёрнут) и важное без срока. Последний — чтобы квадрант «Планировать» не выпадал из поля зрения:
  * без него делается только горящее, а важное-не-срочное копится молча
  * (README «Экраны»).
  */
 const all = useTasks()
 const open = computed(() => alive(all.value).filter(isOpen))
 
-const today = todayLocalDate()
+// Приложение могли открыть вчера: в полночь экран сам переходит на новый день
+const today = computed(todayLocalDate)
 
-// Дела на сегодня с назначенным часом — самый верх: день строится вокруг
-// них. Взятое в работу отсюда не уезжает, иначе из расписания пропал бы час.
-const isTimedToday = (t: Task) => isTimed(t) && t.dueDate === today
-const timedToday = computed(() => open.value.filter(isTimedToday).sort(byTime))
-
-// Взятое в работу — над всем остальным: это то, что уже начато, и бросать
-// его хуже, чем не начинать. Задачи отсюда не повторяются ниже, иначе одна
-// и та же карточка висела бы на экране дважды.
-const doing = computed(() => open.value.filter((t) => t.startedAt && !isTimedToday(t)).sort(byToday))
-const rest = computed(() => open.value.filter((t) => !t.startedAt))
-
-const overdue = computed(() => rest.value.filter((t) => t.dueDate && isOverdue(t.dueDate)).sort(byToday))
-const dueToday = computed(() => rest.value.filter((t) => t.dueDate === today && !isTimed(t)).sort(byToday))
 // В пятницу «завтра» — это суббота, а планируешь обычно сразу выходные,
 // поэтому блок захватывает оба дня и называется «Выходные».
-const isFriday = new Date().getDay() === 5
-const aheadDates = isFriday ? [shiftDate(today, 1), shiftDate(today, 2)] : [shiftDate(today, 1)]
-const aheadLabel = isFriday ? 'Выходные' : 'Завтра'
-const ahead = computed(() => rest.value.filter((t) => t.dueDate && aheadDates.includes(t.dueDate)))
+const isFriday = computed(() => new Date(`${today.value}T12:00`).getDay() === 5)
+const aheadDates = computed(() => (isFriday.value ? [1, 2] : [1]).map((days) => shiftDate(today.value, days)))
+const aheadLabel = computed(() => (isFriday.value ? 'Выходные' : 'Завтра'))
+
+// «В работе» ни блок, ни место в нём не меняет: взялась за дело — оно
+// остаётся там же, только подсвечено (todayBlockOf).
+const blockOf = (t: Task) => todayBlockOf(t, today.value, aheadDates.value)
+const inBlock = (block: Block) => open.value.filter((t) => blockOf(t) === block)
+
+const timedToday = computed(() => inBlock('timed').sort(byTime))
+const overdue = computed(() => inBlock('overdue').sort(byToday))
+const dueToday = computed(() => inBlock('today').sort(byToday))
+const ahead = computed(() => inBlock('ahead'))
 const timedTomorrow = computed(() => ahead.value.filter(isTimed).sort(byTime))
 const dueTomorrow = computed(() => ahead.value.filter((t) => !isTimed(t)).sort(byToday))
-const importantNoDate = computed(() =>
-  rest.value.filter((t) => t.important && !t.dueDate && !t.inbox).sort(byToday),
-)
+const importantNoDate = computed(() => inBlock('important').sort(byToday))
 const inboxCount = computed(() => open.value.filter((t) => t.inbox).length)
 
 // Сделанное сегодня: видно, что день не прошёл зря. Вчерашнее сюда не
 // лезет — для истории будет Архив (этап 5).
 const closedToday = computed(() =>
   alive(all.value)
-    .filter((t) => t.doneAt && t.doneAt.slice(0, 10) === today)
+    .filter((t) => t.doneAt && localDateOf(t.doneAt) === today.value)
     .sort(byDoneDesc),
 )
 // Только что закрытая ещё стоит на своём месте (closing.ts)
@@ -69,7 +65,6 @@ const doneToday = computed(() => closedToday.value.filter((t) => !isOpen(t)))
 const empty = computed(
   () =>
     !timedToday.value.length &&
-    !doing.value.length &&
     !overdue.value.length &&
     !dueToday.value.length &&
     !importantNoDate.value.length,
@@ -82,8 +77,9 @@ const empty = computed(
  * что-либо значить.
  */
 const DOING_LIMIT = 3
+const doingCount = computed(() => open.value.filter((t) => t.startedAt).length)
 
-const todayLabel = computed(() => capitalizeFirst(formatDateWithWeekday(today)))
+const todayLabel = computed(() => capitalizeFirst(formatDateWithWeekday(today.value)))
 
 /**
  * Полоска прогресса дня: сделано из того, что на сегодня вообще было.
@@ -94,7 +90,6 @@ const dayTotal = computed(
   () =>
     doneToday.value.length +
     timedToday.value.length +
-    doing.value.length +
     overdue.value.length +
     dueToday.value.length +
     importantNoDate.value.length,
@@ -102,13 +97,14 @@ const dayTotal = computed(
 
 /**
  * Закрыто последнее дело дня — вылетают стикеры с заставки. Дело дня — то,
- * что не ждёт: по времени, в работе, просрочено, на сегодня. «Важное без
+ * что не ждёт: по времени, просрочено, на сегодня. «Важное без
  * срока» не в счёт: оно лежит всегда, и до праздника дело бы не дошло.
  */
 const burst = ref<InstanceType<typeof StickerBurst>>()
 watch(lastSettled, (task) => {
-  const wasDue = task?.startedAt || (task?.dueDate && task.dueDate <= today)
-  const left = timedToday.value.length + doing.value.length + overdue.value.length + dueToday.value.length
+  const block = task && blockOf(task)
+  const wasDue = block === 'timed' || block === 'overdue' || block === 'today'
+  const left = timedToday.value.length + overdue.value.length + dueToday.value.length
   if (wasDue && !left) burst.value?.fire(0.5, 0.55).catch(console.error)
 })
 
@@ -130,30 +126,6 @@ onMounted(() => {
 })
 onBeforeUnmount(() => columnMotion?.destroy?.())
 
-/**
- * «Завтра» стоит сразу под «На сегодня», чтобы сроки шли подряд, но по
- * умолчанию свёрнут: экран про сегодня, а завтрашнее — подсмотреть, если
- * сегодняшнее кончилось. Раскрыт ли блок, телефон помнит: это настройка
- * вида, а не данные, поэтому localStorage, а не синк.
- */
-const TOMORROW_OPEN_KEY = 'focus.today.tomorrowOpen'
-function readTomorrowOpen(): boolean {
-  try {
-    return localStorage.getItem(TOMORROW_OPEN_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-const tomorrowOpen = ref(readTomorrowOpen())
-function toggleTomorrow() {
-  tomorrowOpen.value = !tomorrowOpen.value
-  try {
-    localStorage.setItem(TOMORROW_OPEN_KEY, tomorrowOpen.value ? '1' : '0')
-  } catch {
-    // приватный режим Safari: просто не запомним
-  }
-}
-
 // --- захват ---------------------------------------------------------------
 const draft = ref('')
 
@@ -167,9 +139,8 @@ async function capture() {
 }
 
 // --- перестановка ---------------------------------------------------------
-type Zone = 'doing' | 'overdue' | 'today' | 'tomorrow' | 'important'
+type Zone = 'overdue' | 'today' | 'tomorrow' | 'important'
 const zones = computed<Record<Zone, Task[]>>(() => ({
-  doing: doing.value,
   overdue: overdue.value,
   today: dueToday.value,
   tomorrow: dueTomorrow.value,
@@ -177,8 +148,8 @@ const zones = computed<Record<Zone, Task[]>>(() => ({
 }))
 
 /**
- * Только внутри своего блока: блок определяется сроком и статусом, и бросок
- * в чужой менял бы их незаметно. Для этого есть кнопки в строке и форма.
+ * Только внутри своего блока: блок определяется сроком, и бросок в чужой
+ * менял бы его незаметно. Для этого есть кнопки в строке и форма.
  */
 const { dragging, over, overIndex, point, startDrag } = useDragToQuadrant<Zone>({
   accepts: (task, zone) => zones.value[zone].some((t) => t.id === task.id),
@@ -259,23 +230,6 @@ function openNew() {
         <TaskRow v-for="task in timedToday" :key="task.id" :task="task" @open="openTask" />
       </section>
 
-      <section v-if="doing.length" class="flex flex-col gap-2">
-        <h2 class="label-section text-doing px-1">В работе</h2>
-        <TodayBlock
-          zone="doing"
-          :tasks="doing"
-          color="var(--doing)"
-          :dragging="dragging"
-          :over="over"
-          :over-index="overIndex"
-          @open="openTask"
-          @grab="startDrag"
-        />
-        <p v-if="doing.length > DOING_LIMIT" class="text-xs text-muted px-1 leading-snug">
-          Взято сразу {{ doing.length }}. Что-то из этого стоит отложить — закончится быстрее.
-        </p>
-      </section>
-
       <section v-if="overdue.length" class="flex flex-col gap-2">
         <h2 class="label-section text-do px-1">Просрочено</h2>
         <TodayBlock
@@ -312,51 +266,44 @@ function openNew() {
         <p class="mt-1 text-sm text-muted">Можно выдохнуть</p>
       </div>
 
-      <section v-if="ahead.length" class="flex flex-col gap-2">
-        <button
-          type="button"
-          :aria-expanded="tomorrowOpen"
-          @click="toggleTomorrow"
-          class="self-start flex items-center gap-1 px-1 label-section text-muted tappable"
-        >
-          <ChevronRight
-            :size="14"
-            :stroke-width="2.5"
-            class="transition-transform duration-200"
-            :class="tomorrowOpen ? 'rotate-90' : ''"
-          />
-          {{ aheadLabel }} · {{ ahead.length }}
-          <!-- Свёрнутый блок не должен прятать запись на завтрашнее утро -->
-          <span v-if="!tomorrowOpen && timedTomorrow.length" class="ml-1 flex items-center gap-1 text-indigo">
+      <p v-if="doingCount > DOING_LIMIT" class="text-xs text-muted px-1 leading-snug">
+        В работе сразу {{ doingCount }}. Что-то из этого стоит отложить — закончится быстрее.
+      </p>
+
+      <!-- Стоит сразу под «На сегодня», чтобы сроки шли подряд, но поначалу
+           свёрнут: экран про сегодня, а завтрашнее — подсмотреть, если
+           сегодняшнее кончилось -->
+      <FoldSection v-if="ahead.length" id="today.ahead" :title="aheadLabel" :count="ahead.length">
+        <!-- Свёрнутый блок не должен прятать запись на завтрашнее утро -->
+        <template #aside>
+          <span v-if="timedTomorrow.length" class="ml-1 flex items-center gap-1 text-indigo">
             <Clock :size="12" :stroke-width="2.5" />
             {{ timedTomorrow.map((t) => t.dueTime).join(', ') }}
           </span>
-        </button>
-        <Transition name="fold">
-          <div v-if="tomorrowOpen" class="fold">
-            <div>
-              <div class="flex flex-col gap-2">
-                <TaskRow v-for="task in timedTomorrow" :key="task.id" :task="task" @open="openTask" />
-                <TodayBlock
-                  v-if="dueTomorrow.length"
-                  zone="tomorrow"
-                  :tasks="dueTomorrow"
-                  color="var(--accent)"
-                  :dragging="dragging"
-                  :over="over"
-                  :over-index="overIndex"
-                  can-move-to-today
-                  @open="openTask"
-                  @grab="startDrag"
-                />
-              </div>
-            </div>
-          </div>
-        </Transition>
-      </section>
+        </template>
+        <TaskRow v-for="task in timedTomorrow" :key="task.id" :task="task" @open="openTask" />
+        <TodayBlock
+          v-if="dueTomorrow.length"
+          zone="tomorrow"
+          :tasks="dueTomorrow"
+          color="var(--accent)"
+          :dragging="dragging"
+          :over="over"
+          :over-index="overIndex"
+          can-move-to-today
+          @open="openTask"
+          @grab="startDrag"
+        />
+      </FoldSection>
 
-      <section v-if="importantNoDate.length" class="flex flex-col gap-2">
-        <h2 class="label-section text-plan px-1">Важное без срока</h2>
+      <FoldSection
+        v-if="importantNoDate.length"
+        id="today.important"
+        title="Важное без срока"
+        :count="importantNoDate.length"
+        open-by-default
+        tone="text-plan"
+      >
         <TodayBlock
           zone="important"
           :tasks="importantNoDate"
@@ -367,9 +314,9 @@ function openNew() {
           @open="openTask"
           @grab="startDrag"
         />
-      </section>
+      </FoldSection>
 
-      <FoldCard v-if="doneToday.length" title="Сделано сегодня" :count="doneToday.length">
+      <FoldCard v-if="doneToday.length" id="today.done" title="Сделано сегодня" :count="doneToday.length">
         <TaskRow v-for="task in doneToday" :key="task.id" :task="task" @open="openTask" />
       </FoldCard>
     </div>

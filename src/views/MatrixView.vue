@@ -304,7 +304,7 @@ function scrollToQuadrant(quadrant: Quadrant) {
         </div>
       </section>
 
-      <FoldCard v-if="done.length" title="Сделано" :count="done.length">
+      <FoldCard v-if="done.length" id="matrix.done" title="Сделано" :count="done.length">
         <TaskRow v-for="task in done" :key="task.id" :task="task" @open="openTask" />
       </FoldCard>
     </div>

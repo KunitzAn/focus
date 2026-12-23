@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Task } from './db'
-import { byDue, byTime, byToday, daysInWork, isTimed, orderForDrop, pinsForDrop } from './tasks'
+import { byDue, byTime, byToday, daysInWork, isTimed, orderForDrop, pinsForDrop, todayBlockOf } from './tasks'
 
 function task(fields: Partial<Task> = {}): Task {
   return {
@@ -202,6 +202,45 @@ describe('порядок на «Сегодня»', () => {
     delete (b as Partial<Task>).todayOrder
     c.todayOrder = 1
     expect(titles(list)).toEqual(['c', 'звезда', 'b'])
+  })
+})
+
+describe('блок на «Сегодня»', () => {
+  const block = (fields: Partial<Task>) => todayBlockOf(task(fields), '2026-12-23', ['2026-12-24'])
+  const startedAt = '2026-12-23T09:00:00.000Z'
+
+  it('решает срок', () => {
+    expect(block({ dueDate: '2026-12-22', dueTime: '10:00' })).toBe('overdue')
+    expect(block({ dueDate: '2026-12-23', dueTime: '10:00' })).toBe('timed')
+    expect(block({ dueDate: '2026-12-23' })).toBe('today')
+    expect(block({ dueDate: '2026-12-24' })).toBe('ahead')
+    expect(block({ dueDate: '2026-12-30', important: true })).toBeNull()
+    expect(block({ important: true })).toBe('important')
+    expect(block({ important: true, inbox: true })).toBeNull()
+    expect(block({})).toBeNull()
+  })
+
+  it('«в работе» ни блок, ни порядок не меняет', () => {
+    const places: Partial<Task>[] = [
+      { dueDate: '2026-12-22' },
+      { dueDate: '2026-12-23', dueTime: '10:00' },
+      { dueDate: '2026-12-23' },
+      { dueDate: '2026-12-24' },
+      { important: true },
+    ]
+    for (const fields of places) expect(block({ ...fields, startedAt })).toBe(block(fields))
+
+    const a = task({ title: 'первая', dueDate: '2026-12-23', position: 1 })
+    const b = task({ title: 'вторая', dueDate: '2026-12-23', position: 2, startedAt })
+    expect([b, a].sort(byToday).map((t) => t.title)).toEqual(['первая', 'вторая'])
+  })
+
+  it('начатое, которого на экране не было бы, стоит в «На сегодня» после сегодняшних', () => {
+    expect(block({ startedAt })).toBe('today')
+    expect(block({ startedAt, dueDate: '2026-12-30' })).toBe('today')
+    const due = task({ title: 'сегодня', dueDate: '2026-12-23' })
+    const undated = task({ title: 'без срока', startedAt, position: -100 })
+    expect([undated, due].sort(byToday).map((t) => t.title)).toEqual(['сегодня', 'без срока'])
   })
 })
 

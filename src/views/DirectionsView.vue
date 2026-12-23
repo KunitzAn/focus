@@ -3,6 +3,7 @@ import { Sprout } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import DirectionSheet from '../components/DirectionSheet.vue'
+import FoldCard from '../components/FoldCard.vue'
 import PlusOrb from '../components/motion/PlusOrb.vue'
 import { db, type Direction, type Task } from '../lib/db'
 import { aliveDirections, byDirectionPosition, directionStats, STALE_WEEKS } from '../lib/directions'
@@ -124,19 +125,16 @@ const HORIZON_LABEL: Record<Direction['horizon'], string> = {
         <span class="text-xs text-muted">{{ looseCount }}</span>
       </RouterLink>
 
-      <details v-if="archived.length" class="glass rounded-2xl p-3">
-        <summary class="text-sm text-muted cursor-pointer">В архиве — {{ archived.length }}</summary>
-        <div class="flex flex-col gap-2 pt-3">
-          <RouterLink
-            v-for="card in archived"
-            :key="card.direction.id"
-            :to="`/directions/${card.direction.id}`"
-            class="text-sm text-muted"
-          >
-            {{ card.direction.title }}
-          </RouterLink>
-        </div>
-      </details>
+      <FoldCard v-if="archived.length" id="directions.archived" title="В архиве" :count="archived.length">
+        <RouterLink
+          v-for="card in archived"
+          :key="card.direction.id"
+          :to="`/directions/${card.direction.id}`"
+          class="px-1 text-sm text-muted"
+        >
+          {{ card.direction.title }}
+        </RouterLink>
+      </FoldCard>
     </div>
 
     <DirectionSheet :open="sheetOpen" :direction="editing" @close="sheetOpen = false" />

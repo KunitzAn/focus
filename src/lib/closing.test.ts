@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { holdClosing, isClosing, isOpen, lastSettled, releaseClosing, SETTLE_MS, withClosing } from './closing'
 import type { Task } from './db'
 
-const task = (fields: Partial<Task>): Task => ({ id: 'a', title: 'задача', startedAt: null, todayOrder: null, doneAt: null, ...fields }) as Task
+const task = (fields: Partial<Task>): Task => ({ id: 'a', title: 'задача', startedAt: null, doneAt: null, ...fields }) as Task
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -14,7 +14,7 @@ afterEach(() => {
 })
 
 describe('закрытая задача', () => {
-  const open = task({ startedAt: '2026-12-20T10:00:00.000Z', todayOrder: 2 })
+  const open = task({ startedAt: '2026-12-20T10:00:00.000Z' })
   // Так её запишет toggleDone
   const saved = task({ doneAt: '2026-12-23T10:00:00.000Z' })
 
@@ -22,7 +22,7 @@ describe('закрытая задача', () => {
     holdClosing(open)
     const [shown] = withClosing([saved])
     expect(isOpen(shown!)).toBe(true)
-    expect(shown).toMatchObject({ doneAt: saved.doneAt, startedAt: open.startedAt, todayOrder: 2 })
+    expect(shown).toMatchObject({ doneAt: saved.doneAt, startedAt: open.startedAt })
   })
 
   it('потом уезжает, и экран узнаёт, какая именно', () => {
@@ -33,9 +33,9 @@ describe('закрытая задача', () => {
     expect(lastSettled.value?.id).toBe('a')
   })
 
-  it('если галочку сняли сразу, возвращает «в работе» и место', () => {
+  it('если галочку сняли сразу, возвращает «в работе»', () => {
     holdClosing(open)
-    expect(releaseClosing('a')).toEqual({ startedAt: open.startedAt, todayOrder: 2 })
+    expect(releaseClosing('a')).toEqual({ startedAt: open.startedAt })
     vi.advanceTimersByTime(SETTLE_MS)
     expect(isClosing('a')).toBe(false)
     expect(lastSettled.value).toBeNull()

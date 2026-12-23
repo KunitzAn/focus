@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronRight } from '@lucide/vue'
-import { ref } from 'vue'
+import { useFold } from '../lib/folds'
 import RollingNumber from './motion/RollingNumber.vue'
 
 /**
@@ -8,8 +8,8 @@ import RollingNumber from './motion/RollingNumber.vue'
  * раскрывается рывком. Содержимое рисуем только раскрытым — сделанных за
  * месяцы сотни, и держать их стекло на экране незачем.
  */
-defineProps<{ title: string; count: number }>()
-const open = ref(false)
+const props = defineProps<{ id: string; title: string; count: number }>()
+const open = useFold(() => props.id)
 </script>
 
 <template>

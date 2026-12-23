@@ -8,7 +8,7 @@ import PlusOrb from '../components/motion/PlusOrb.vue'
 import TaskRow from '../components/TaskRow.vue'
 import TaskSheet from '../components/TaskSheet.vue'
 import { isOpen } from '../lib/closing'
-import { relativeDayLabel } from '../lib/date'
+import { localDateOf, relativeDayLabel } from '../lib/date'
 import { db, type Direction, type Task } from '../lib/db'
 import { aliveDirections, directionStats, STALE_WEEKS } from '../lib/directions'
 import { alive, byDoneDesc, byDue } from '../lib/tasks'
@@ -83,7 +83,7 @@ function openNewTask() {
         </div>
         <p class="text-xs" :class="stats.stale ? 'text-unload' : 'text-muted'">
           <template v-if="stats.lastDoneAt">
-            Последний раз закрывали: {{ relativeDayLabel(stats.lastDoneAt.slice(0, 10)) }}
+            Последний раз закрывали: {{ relativeDayLabel(localDateOf(stats.lastDoneAt)) }}
           </template>
           <template v-else>Пока ничего не закрыто</template>
         </p>
@@ -101,7 +101,7 @@ function openNewTask() {
         {{ loose ? 'Все задачи разложены по направлениям.' : 'Ни одной задачи. Что сделать, чтобы сдвинуть это с места?' }}
       </p>
 
-      <FoldCard v-if="done.length" title="Сделано" :count="done.length">
+      <FoldCard v-if="done.length" :id="`direction.${id}.done`" title="Сделано" :count="done.length">
         <TaskRow v-for="task in done" :key="task.id" :task="task" @open="openTask" />
       </FoldCard>
     </div>

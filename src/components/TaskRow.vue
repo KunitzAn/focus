@@ -59,13 +59,8 @@ const workLabel = computed(() => {
   return `в работе ${days} ${word}`
 })
 
-/**
- * Взялась — по карточке один раз пробегает луч. На «Сегодня» задача при
- * этом переезжает в другой блок, то есть строка рождается заново, поэтому
- * смотрим и на свежесть `startedAt`, а не только на смену статуса.
- */
-const JUST_STARTED_MS = 1500
-const beam = ref(doing.value && Date.now() - Date.parse(props.task.startedAt!) < JUST_STARTED_MS ? 1 : 0)
+/** Взялась — по карточке один раз пробегает луч. */
+const beam = ref(0)
 watch(doing, (now) => {
   if (now) beam.value++
 })

@@ -1,6 +1,7 @@
 import { createApp } from 'vue'
 import './style.css'
 import App from './App.vue'
+import { watchDay } from './lib/date'
 import { installErrorOverlay, showError } from './lib/errorOverlay'
 import { router } from './router'
 import { installSyncTriggers, runSync } from './lib/sync'
@@ -24,5 +25,6 @@ const app = createApp(App)
 app.config.errorHandler = (err) => showError('vue', err)
 router.onError((err) => showError('router', err))
 app.use(router).mount('#app')
+watchDay()
 installSyncTriggers()
 void runSync()
