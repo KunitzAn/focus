@@ -14,11 +14,12 @@
     <!-- PWA / iOS «На экран Домой» -->
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <!-- black-translucent: полосу под часами iPhone рисует само приложение
-         (#status-strip ниже). С `default` её рисует система и выбирает цвет
-         один раз при запуске — вечером телефон уходит в тёмную тему,
-         приложение темнеет, а полоса остаётся светлой (грабли fuel) -->
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- default, а не black-translucent: с ним iOS отдаёт странице экран без
+         высоты статус-бара, и под таб-баром остаётся пустая полоса, до
+         которой CSS не дотянуться (bugs.webkit.org/313800). Режим
+         запоминается, когда иконку добавляют на экран «Домой»: сменили —
+         иконку нужно добавить заново (README «Полоса под таб-баром») -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Focus" />
 
     <!-- Сплэш-скрины при холодном запуске PWA на iOS, светлые и тёмные.
@@ -53,22 +54,6 @@
       @media (prefers-color-scheme: dark) {
         html, body { background: #111115; }
       }
-      /* Полоса под часами iPhone. Часы в этом режиме всегда белые, поэтому
-         в светлой теме под ними цвет приложения (лаванда → розовый), в
-         тёмной — фон. В браузере и на компьютере высота 0 — полосы нет. */
-      #status-strip {
-        position: fixed;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: env(safe-area-inset-top);
-        z-index: 60;
-        pointer-events: none;
-        background: linear-gradient(90deg, #5b5bd6, #8f6bff);
-      }
-      @media (prefers-color-scheme: dark) {
-        #status-strip { background: #111115; }
-      }
       #app-loading {
         position: fixed;
         inset: 0;
@@ -91,7 +76,6 @@
     <title>Focus</title>
   </head>
   <body>
-    <div id="status-strip"></div>
     <div id="app">
       <!-- Показывается, пока грузится и монтируется Vue-приложение;
            mount('#app') заменит это содержимое. -->
