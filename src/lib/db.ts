@@ -49,6 +49,8 @@ export interface Task {
   important: boolean
   /** YYYY-MM-DD, локальная дата. Пусто — задача без срока. */
   dueDate: string | null
+  /** HH:MM, местное время начала; null — дело на день. Без dueDate не бывает. */
+  dueTime: string | null
   /**
    * Ручной перебив срочности: true — «горит», хотя даты нет; false — «не
    * горит», хотя дата близко. null (обычный случай) — считаем из dueDate,

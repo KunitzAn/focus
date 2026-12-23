@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Task } from './db'
-import { byDue, byToday, daysInWork, orderForDrop, pinsForDrop } from './tasks'
+import { byDue, byTime, byToday, daysInWork, isTimed, orderForDrop, pinsForDrop } from './tasks'
 
 function task(fields: Partial<Task> = {}): Task {
   return {
@@ -10,6 +10,7 @@ function task(fields: Partial<Task> = {}): Task {
     directionId: null,
     important: false,
     dueDate: null,
+    dueTime: null,
     urgentManual: null,
     startedAt: null,
     doneAt: null,
@@ -50,6 +51,17 @@ describe('byDue', () => {
       task({ title: 'первая', dueDate: '2027-01-15', position: 1 }),
     ]
     expect(list.sort(byDue).map((t) => t.title)).toEqual(['первая', 'вторая'])
+  })
+
+  it('в один день: сначала по часам, потом дела без времени; вчерашнее выше', () => {
+    const list = [
+      task({ title: 'весь день', dueDate: '2027-01-15', position: -5 }),
+      task({ title: 'вечер', dueDate: '2027-01-15', dueTime: '23:59' }),
+      task({ title: 'полночь', dueDate: '2027-01-15', dueTime: '00:00' }),
+      task({ title: 'утро', dueDate: '2027-01-15', dueTime: '09:05' }),
+      task({ title: 'накануне', dueDate: '2027-01-14' }),
+    ]
+    expect(list.sort(byDue).map((t) => t.title)).toEqual(['накануне', 'полночь', 'утро', 'вечер', 'весь день'])
   })
 
   it('задачи без срока сохраняют ручной порядок', () => {
@@ -206,5 +218,23 @@ describe('daysInWork', () => {
 
   it('не уходит в минус, если часы устройства убежали вперёд', () => {
     expect(daysInWork('2026-12-25T12:00:00.000Z', now)).toBe(0)
+  })
+})
+
+describe('дела на время', () => {
+  it('идут по дню и часам, звезда и ручное место не влияют', () => {
+    const list = [
+      task({ title: 'вс', dueDate: '2026-12-27', dueTime: '08:00' }),
+      task({ title: 'сб вечер', dueDate: '2026-12-26', dueTime: '19:00', important: true, todayOrder: 1 }),
+      task({ title: 'сб утро', dueDate: '2026-12-26', dueTime: '09:30', manualOrder: 1e9 }),
+    ]
+    expect(list.sort(byTime).map((t) => t.title)).toEqual(['сб утро', 'сб вечер', 'вс'])
+  })
+
+  it('строка без поля dueTime — обычное дело на день', () => {
+    const legacy = task({ dueDate: '2026-12-26' })
+    delete (legacy as Partial<Task>).dueTime
+    expect(isTimed(legacy)).toBe(false)
+    expect(isTimed(task({ dueDate: '2026-12-26', dueTime: '09:30' }))).toBe(true)
   })
 })

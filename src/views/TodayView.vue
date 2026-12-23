@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowRight, ChevronRight, Inbox, Plus, Settings } from '@lucide/vue'
+import { ArrowRight, ChevronRight, Clock, Inbox, Plus, Settings } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import TaskRow from '../components/TaskRow.vue'
@@ -7,13 +7,13 @@ import TaskSheet from '../components/TaskSheet.vue'
 import TodayBlock from '../components/TodayBlock.vue'
 import { capitalizeFirst, formatDateWithWeekday, isOverdue, shiftDate, todayLocalDate } from '../lib/date'
 import { db, type Task } from '../lib/db'
-import { addToInbox, alive, byDoneDesc, byToday, reorderToday } from '../lib/tasks'
+import { addToInbox, alive, byDoneDesc, byTime, byToday, isTimed, reorderToday } from '../lib/tasks'
 import { useDragToQuadrant } from '../lib/useDragToQuadrant'
 import { useLiveQuery } from '../lib/useLiveQuery'
 
 /**
- * Главный экран. Блоки сверху вниз: в работе, просрочено, на сегодня,
- * завтра (свёрнут) и важное без даты. Третий — чтобы квадрант «Планировать» не выпадал из поля зрения:
+ * Главный экран. Блоки сверху вниз: по времени, в работе, просрочено, на сегодня,
+ * завтра (свёрнут) и важное без даты. Последний — чтобы квадрант «Планировать» не выпадал из поля зрения:
  * без него делается только горящее, а важное-не-срочное копится молча
  * (README «Экраны»).
  */
@@ -22,22 +22,27 @@ const open = computed(() => alive(all.value).filter((t) => !t.doneAt))
 
 const today = todayLocalDate()
 
+// Дела на сегодня с назначенным часом — самый верх: день строится вокруг
+// них. Взятое в работу отсюда не уезжает, иначе из расписания пропал бы час.
+const isTimedToday = (t: Task) => isTimed(t) && t.dueDate === today
+const timedToday = computed(() => open.value.filter(isTimedToday).sort(byTime))
+
 // Взятое в работу — над всем остальным: это то, что уже начато, и бросать
 // его хуже, чем не начинать. Задачи отсюда не повторяются ниже, иначе одна
 // и та же карточка висела бы на экране дважды.
-const doing = computed(() => open.value.filter((t) => t.startedAt).sort(byToday))
+const doing = computed(() => open.value.filter((t) => t.startedAt && !isTimedToday(t)).sort(byToday))
 const rest = computed(() => open.value.filter((t) => !t.startedAt))
 
 const overdue = computed(() => rest.value.filter((t) => t.dueDate && isOverdue(t.dueDate)).sort(byToday))
-const dueToday = computed(() => rest.value.filter((t) => t.dueDate === today).sort(byToday))
+const dueToday = computed(() => rest.value.filter((t) => t.dueDate === today && !isTimed(t)).sort(byToday))
 // В пятницу «завтра» — это суббота, а планируешь обычно сразу выходные,
 // поэтому блок захватывает оба дня и называется «Выходные».
 const isFriday = new Date().getDay() === 5
 const aheadDates = isFriday ? [shiftDate(today, 1), shiftDate(today, 2)] : [shiftDate(today, 1)]
 const aheadLabel = isFriday ? 'Выходные' : 'Завтра'
-const dueTomorrow = computed(() =>
-  rest.value.filter((t) => t.dueDate && aheadDates.includes(t.dueDate)).sort(byToday),
-)
+const ahead = computed(() => rest.value.filter((t) => t.dueDate && aheadDates.includes(t.dueDate)))
+const timedTomorrow = computed(() => ahead.value.filter(isTimed).sort(byTime))
+const dueTomorrow = computed(() => ahead.value.filter((t) => !isTimed(t)).sort(byToday))
 const importantNoDate = computed(() =>
   rest.value.filter((t) => t.important && !t.dueDate && !t.inbox).sort(byToday),
 )
@@ -53,6 +58,7 @@ const doneToday = computed(() =>
 
 const empty = computed(
   () =>
+    !timedToday.value.length &&
     !doing.value.length &&
     !overdue.value.length &&
     !dueToday.value.length &&
@@ -77,6 +83,7 @@ const todayLabel = computed(() => capitalizeFirst(formatDateWithWeekday(today)))
 const dayTotal = computed(
   () =>
     doneToday.value.length +
+    timedToday.value.length +
     doing.value.length +
     overdue.value.length +
     dueToday.value.length +
@@ -223,6 +230,11 @@ function openNew() {
         <span class="text-xs font-medium text-accent">Разобрать</span>
       </RouterLink>
 
+      <section v-if="timedToday.length" class="flex flex-col gap-2">
+        <h2 class="label-section text-indigo px-1">По времени</h2>
+        <TaskRow v-for="task in timedToday" :key="task.id" :task="task" @open="openTask" />
+      </section>
+
       <section v-if="doing.length" class="flex flex-col gap-2">
         <h2 class="label-section text-doing px-1">В работе</h2>
         <TodayBlock
@@ -275,7 +287,7 @@ function openNew() {
         <p class="mt-0.5 text-xs text-muted">Можно выдохнуть</p>
       </div>
 
-      <section v-if="dueTomorrow.length" class="flex flex-col gap-2">
+      <section v-if="ahead.length" class="flex flex-col gap-2">
         <button
           type="button"
           :aria-expanded="tomorrowOpen"
@@ -288,10 +300,18 @@ function openNew() {
             class="transition-transform duration-200"
             :class="tomorrowOpen ? 'rotate-90' : ''"
           />
-          {{ aheadLabel }} · {{ dueTomorrow.length }}
+          {{ aheadLabel }} · {{ ahead.length }}
+          <!-- Свёрнутый блок не должен прятать запись на завтрашнее утро -->
+          <span v-if="!tomorrowOpen && timedTomorrow.length" class="ml-1 flex items-center gap-1 text-indigo">
+            <Clock :size="12" :stroke-width="2.5" />
+            {{ timedTomorrow.map((t) => t.dueTime).join(', ') }}
+          </span>
         </button>
+        <template v-if="tomorrowOpen">
+          <TaskRow v-for="task in timedTomorrow" :key="task.id" :task="task" @open="openTask" />
+        </template>
         <TodayBlock
-          v-if="tomorrowOpen"
+          v-if="tomorrowOpen && dueTomorrow.length"
           zone="tomorrow"
           :tasks="dueTomorrow"
           color="var(--accent)"

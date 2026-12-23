@@ -12,6 +12,7 @@ function task(fields: Partial<Task> = {}): Task {
     directionId: 'dir',
     important: false,
     dueDate: null,
+    dueTime: null,
     urgentManual: null,
     startedAt: null,
     doneAt: null,

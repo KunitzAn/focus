@@ -35,6 +35,7 @@ export async function createTask(fields: {
   title: string
   note?: string | null
   dueDate?: string | null
+  dueTime?: string | null
   important?: boolean
   urgentManual?: boolean | null
   directionId?: string | null
@@ -51,6 +52,7 @@ export async function createTask(fields: {
     directionId: fields.directionId ?? null,
     important: fields.important ?? false,
     dueDate: fields.dueDate ?? null,
+    dueTime: fields.dueTime ?? null,
     urgentManual: fields.urgentManual ?? null,
     startedAt: null,
     doneAt: null,
@@ -151,10 +153,11 @@ export async function moveToQuadrant(
 
 /**
  * Перенести на сегодня — одна кнопка у просроченного. Срок сменился —
- * ручное место сбрасываем: задача встаёт по новой дате.
+ * ручное место сбрасываем: задача встаёт по новой дате. Время тоже: вчерашняя
+ * запись на 15:30 сегодня в 15:30 сама собой не случится.
  */
 export async function moveToToday(id: string): Promise<void> {
-  await updateTask(id, { dueDate: todayLocalDate(), inbox: false, manualOrder: null, todayOrder: null })
+  await updateTask(id, { dueDate: todayLocalDate(), dueTime: null, inbox: false, manualOrder: null, todayOrder: null })
 }
 
 /**
@@ -198,7 +201,10 @@ export function byPosition(a: Task, b: Task): number {
  *
  * Ось: дата — номер дня (≈ 20 000 для наших лет); бессрочные — далеко
  * ниже, `UNDATED_BASE + position` (position у новых `-Date.now()`, то есть
- * чем новее, тем меньше ключ и тем выше среди бессрочных).
+ * чем новее, тем меньше ключ и тем выше среди бессрочных). Со временем —
+ * в половине суток перед номером дня: по часам и выше остальных дел того же
+ * дня, но ниже вчерашних. Ключи задач без времени при этом прежние, и уже
+ * сохранённые ручные места не съезжают.
  */
 const UNDATED_BASE = 1e13
 
@@ -207,11 +213,19 @@ function dayNumber(date: string): number {
   return Date.UTC(y!, m! - 1, d!) / 86_400_000
 }
 
+function minutesOf(time: string): number {
+  const [h, m] = time.split(':').map(Number)
+  return h! * 60 + m!
+}
+
 export function sortKey(t: Task): number {
   // `?? null`: у строк, сохранённых до появления поля, его просто нет
   const manual = t.manualOrder ?? null
   if (manual !== null) return manual
-  if (t.dueDate) return dayNumber(t.dueDate)
+  if (t.dueDate) {
+    const day = dayNumber(t.dueDate)
+    return t.dueTime ? day - 0.5 + minutesOf(t.dueTime) / 2880 : day
+  }
   return UNDATED_BASE + t.position
 }
 
@@ -247,6 +261,18 @@ export async function reorderTask(task: Task, list: Task[], index: number): Prom
   const manualOrder = orderForDrop(siblings, index)
   if (manualOrder === null || manualOrder === task.manualOrder) return
   await updateTask(task.id, { manualOrder })
+}
+
+/**
+ * Дело на конкретное время: есть и день, и час. Такие на «Сегодня» стоят
+ * отдельно и строго по часам — руками их не двигают, время уже назначено.
+ */
+export function isTimed(t: Task): boolean {
+  return Boolean(t.dueDate && t.dueTime)
+}
+
+export function byTime(a: Task, b: Task): number {
+  return `${a.dueDate} ${a.dueTime}`.localeCompare(`${b.dueDate} ${b.dueTime}`) || byPosition(a, b)
 }
 
 /**

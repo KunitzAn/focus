@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { Check, GripVertical, Pause, Play, Star } from '@lucide/vue'
+import { Check, Clock, GripVertical, Pause, Play, Star } from '@lucide/vue'
 import { computed } from 'vue'
 import { isOverdue, relativeDayLabel } from '../lib/date'
 import type { Task } from '../lib/db'
 import { directionTitles } from '../lib/directions'
 import { urgentDays } from '../lib/settings'
-import { daysInWork, toggleDone, toggleImportant, toggleStarted } from '../lib/tasks'
+import { daysInWork, isTimed, toggleDone, toggleImportant, toggleStarted } from '../lib/tasks'
 import { QUADRANTS, quadrantOf } from '../lib/urgency'
 
 const props = withDefaults(defineProps<{ task: Task; movable?: boolean; dragging?: boolean }>(), {
@@ -33,6 +33,9 @@ const edgeColor = computed(() => {
   const key = quadrantOf(props.task, urgentDays.value)
   return QUADRANTS.find((q) => q.key === key)?.color ?? null
 })
+
+// Дело на конкретное время выделяем: его, в отличие от прочих, не подвинешь.
+const timed = computed(() => isTimed(props.task))
 
 // «В работе» показываем только у незакрытых: у сделанной задачи статус
 // снимается при закрытии, но пришедшая со старого устройства строка может
@@ -64,10 +67,10 @@ const workLabel = computed(() => {
   <div
     :data-task-id="task.id"
     class="glass rounded-2xl pl-3.5 pr-2 py-2.5 flex items-center gap-2.5 pressable"
-    :class="[dragging ? 'opacity-35' : '', doing ? 'glow-tr' : '', task.doneAt ? 'opacity-60' : '']"
+    :class="[dragging ? 'opacity-35' : '', doing ? 'glow-tr' : timed && !task.doneAt ? 'glow' : '', task.doneAt ? 'opacity-60' : '']"
     :style="{
       ...(edgeColor ? { '--edge': edgeColor } : {}),
-      ...(doing ? { '--glow': 'var(--doing)' } : {}),
+      ...(doing ? { '--glow': 'var(--doing)' } : timed ? { '--glow': 'var(--indigo)' } : {}),
     }"
     :data-edge="edgeColor ? '' : undefined"
   >
@@ -96,7 +99,14 @@ const workLabel = computed(() => {
       <span v-if="task.dueDate || direction || doing" class="mt-0.5 flex items-center gap-1.5 text-[0.6875rem]">
         <span v-if="doing" class="shrink-0 font-semibold text-doing">{{ workLabel }}</span>
         <span v-if="doing && (task.dueDate || direction)" class="text-muted opacity-40">·</span>
-        <span v-if="task.dueDate" :class="overdue ? 'font-semibold text-do' : 'text-muted'">
+        <span
+          v-if="timed"
+          class="shrink-0 rounded-full bg-indigo text-white font-bold text-xs leading-none pl-1.5 pr-2 py-1 flex items-center gap-1"
+        >
+          <Clock :size="11" :stroke-width="3" />
+          {{ task.dueTime }}
+        </span>
+        <span v-if="task.dueDate" class="shrink-0" :class="overdue ? 'font-semibold text-do' : 'text-muted'">
           {{ relativeDayLabel(task.dueDate) }}
         </span>
         <span v-if="task.dueDate && direction" class="text-muted opacity-40">·</span>

@@ -35,6 +35,8 @@ interface WireTask {
   directionId: string | null
   important: boolean
   dueDate: string | null
+  /** HH:MM — время начала; null — дело на день. */
+  dueTime: string | null
   /** null — срочность считаем из dueDate; true/false — ручной перебив. */
   urgentManual: boolean | null
   /** Момент «взялась за дело»; null — не в работе. */
@@ -170,6 +172,7 @@ function wireTask(t: typeof tasks.$inferSelect) {
     directionId: t.directionId,
     important: t.important,
     dueDate: t.dueDate,
+    dueTime: t.dueTime,
     urgentManual: t.urgentManual,
     startedAt: t.startedAt?.toISOString() ?? null,
     doneAt: t.doneAt?.toISOString() ?? null,
@@ -409,6 +412,7 @@ async function upsertTasks(db: Db, userId: number, rows: WireTask[]): Promise<st
         inbox: t.inbox,
         position: t.position,
         // ?? null: старый клиент поля не шлёт, undefined в insert — это DEFAULT
+        dueTime: t.dueTime ?? null,
         manualOrder: t.manualOrder ?? null,
         todayOrder: t.todayOrder ?? null,
         ideaId: t.ideaId ?? null,
@@ -428,6 +432,7 @@ async function upsertTasks(db: Db, userId: number, rows: WireTask[]): Promise<st
         directionId: sql`excluded.direction_id`,
         important: sql`excluded.important`,
         dueDate: sql`excluded.due_date`,
+        dueTime: sql`excluded.due_time`,
         urgentManual: sql`excluded.urgent_manual`,
         startedAt: sql`excluded.started_at`,
         doneAt: sql`excluded.done_at`,

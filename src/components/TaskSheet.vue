@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Lightbulb, Star, Trash2, X } from '@lucide/vue'
+import { Clock, Lightbulb, Star, Trash2, X } from '@lucide/vue'
 import { ref, watch } from 'vue'
 import { shiftDate, todayLocalDate } from '../lib/date'
 import type { Idea, Task } from '../lib/db'
@@ -31,6 +31,8 @@ const emit = defineEmits<{ close: [] }>()
 const title = ref('')
 const note = ref('')
 const dueDate = ref('')
+/** HH:MM или '' — дело на весь день. Без даты смысла не имеет. */
+const dueTime = ref('')
 const important = ref(false)
 /** '' — считать из срока; 'yes'/'no' — ручной перебив (urgentManual). */
 const urgency = ref<'' | 'yes' | 'no'>('')
@@ -50,6 +52,7 @@ watch(
     title.value = (task ?? props.idea)?.title ?? ''
     note.value = (task ?? props.idea)?.note ?? ''
     dueDate.value = task?.dueDate ?? ''
+    dueTime.value = task?.dueTime ?? ''
     important.value = task?.important ?? false
     urgency.value = task?.urgentManual === null || task?.urgentManual === undefined ? '' : task.urgentManual ? 'yes' : 'no'
     directionId.value = task ? (task.directionId ?? '') : (props.idea?.directionId ?? props.defaultDirectionId ?? '')
@@ -70,6 +73,7 @@ async function save() {
     title: t,
     note: note.value.trim() || null,
     dueDate: dueDate.value || null,
+    dueTime: (dueDate.value && dueTime.value) || null,
     important: important.value,
     urgentManual: urgency.value === '' ? null : urgency.value === 'yes',
     directionId: directionId.value || null,
@@ -77,9 +81,10 @@ async function save() {
   if (props.task) {
     // Разобранной задача становится в момент правки: если её открыли из
     // инбокса и выставили дату и важность — разбор и есть.
-    // Сменили срок — ручное место сбрасываем: задача встаёт по новой дате
+    // Сменили срок или время — ручное место сбрасываем: задача встаёт по новой дате
     // (README «Порядок задач»).
-    const dateChanged = fields.dueDate !== props.task.dueDate
+    const dateChanged =
+      fields.dueDate !== props.task.dueDate || fields.dueTime !== (props.task.dueTime ?? null)
     await updateTask(props.task.id, { ...fields, inbox: false, ...(dateChanged ? { manualOrder: null, todayOrder: null } : {}) })
   } else {
     const idea = props.idea
@@ -198,6 +203,24 @@ async function remove() {
         type="date"
         class="rounded-2xl bg-card-solid/60 border border-line p-3 text-sm text-ink outline-none focus:ring-2 focus:ring-accent"
       />
+      <!-- Подпись обязательна: пустое поле времени на iOS — просто пустой
+           прямоугольник, без «--:--» -->
+      <div
+        v-if="dueDate"
+        class="rounded-2xl bg-card-solid/60 border border-line pl-3 pr-1.5 flex items-center gap-2 text-sm focus-within:ring-2 focus-within:ring-accent"
+      >
+        <Clock :size="16" class="shrink-0" :class="dueTime ? 'text-indigo' : 'text-muted'" />
+        <label for="task-due-time" class="flex-1 py-3" :class="dueTime ? 'text-ink' : 'text-muted'">Время начала</label>
+        <input
+          id="task-due-time"
+          v-model="dueTime"
+          type="time"
+          class="min-w-24 py-3 bg-transparent text-right font-semibold text-ink outline-none"
+        />
+        <button v-if="dueTime" type="button" aria-label="Убрать время" @click="dueTime = ''" class="p-1.5 text-muted tappable">
+          <X :size="16" />
+        </button>
+      </div>
     </div>
 
     <DirectionSelect v-model="directionId" />
