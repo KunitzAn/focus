@@ -125,6 +125,27 @@ export const directions = pgTable(
 )
 
 /**
+ * Идеи — то, к чему хочется вернуться, но что ещё не план: без срока,
+ * важности и «сделано». Отдельная таблица, а не флаг у задачи, — чтобы идеи
+ * не приходилось исключать из каждого списка и счётчика (README «Идеи»).
+ */
+export const ideas = pgTable(
+  'ideas',
+  {
+    id: text('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    directionId: text('direction_id').references(() => directions.id),
+    title: text('title').notNull(),
+    note: text('note'),
+    position: doublePrecision('position').notNull().default(0),
+    ...syncColumns,
+  },
+  (t) => [index('ideas_user_sync_idx').on(t.userId, t.serverUpdatedAt)],
+)
+
+/**
  * Задачи. Квадрант матрицы здесь НЕ хранится — он вычисляется на клиенте из
  * `important` и срочности, а срочность — из `dueDate` (см. README «Срочность
  * считается сама»). Иначе матрицу пришлось бы руками поддерживать в
@@ -172,6 +193,8 @@ export const tasks = pgTable(
      * „Сегодня“»).
      */
     todayOrder: integer('today_order'),
+    /** Из какой идеи выросла задача; пусто — завели сразу задачей. */
+    ideaId: text('idea_id').references(() => ideas.id),
     /**
      * Повтор: 'daily' | 'everyN:3' | 'weekly:1,3,5' (1 — понедельник) |
      * 'monthly:15'. Пусто — разовая. Следующая задача создаётся при закрытии

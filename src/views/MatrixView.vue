@@ -7,6 +7,7 @@ import QuadrantPicker from '../components/QuadrantPicker.vue'
 import TaskRow from '../components/TaskRow.vue'
 import TaskSheet from '../components/TaskSheet.vue'
 import { db, type Task } from '../lib/db'
+import { taskToIdea } from '../lib/ideas'
 import { urgentDays } from '../lib/settings'
 import {
   alive,
@@ -78,6 +79,11 @@ const done = computed(() => alive(all.value).filter((t) => t.doneAt).sort(byDone
 async function reviewed(task: Task) {
   await markReviewed(task.id)
   offerUndo(`«${task.title}» — в матрице`, () => updateTask(task.id, { inbox: true }))
+}
+
+async function toIdea(task: Task) {
+  const undo = await taskToIdea(task)
+  offerUndo(`«${task.title}» — в идеях`, undo)
 }
 
 // --- перемещение ---------------------------------------------------------
@@ -209,7 +215,7 @@ function scrollToQuadrant(quadrant: Quadrant) {
         </h2>
         <p class="text-xs text-muted leading-snug">
           Поставь срок или важность — задача встанет в свой квадрант сама. Или убери из инбокса, и она
-          уйдёт в «Когда-нибудь».
+          уйдёт в «Когда-нибудь». Не план, а просто мысль на потом — кидай в идеи.
         </p>
         <div v-for="task in inbox" :key="task.id" class="flex flex-col gap-1">
           <TaskRow
@@ -219,9 +225,10 @@ function scrollToQuadrant(quadrant: Quadrant) {
             @open="openTask"
             @grab="startDrag"
           />
-          <button type="button" @click="reviewed(task)" class="self-end text-[0.6875rem] text-muted px-2 py-0.5 tappable">
-            Убрать из инбокса
-          </button>
+          <div class="self-end flex gap-2 text-[0.6875rem]">
+            <button type="button" @click="toIdea(task)" class="text-idea font-medium px-2 py-0.5 tappable">В идеи</button>
+            <button type="button" @click="reviewed(task)" class="text-muted px-2 py-0.5 tappable">Убрать из инбокса</button>
+          </div>
         </div>
       </section>
 

@@ -39,6 +39,7 @@ export async function createTask(fields: {
   urgentManual?: boolean | null
   directionId?: string | null
   inbox?: boolean
+  ideaId?: string | null
 }): Promise<string> {
   const title = fields.title.trim()
   if (!title) throw new Error('empty_title')
@@ -57,6 +58,7 @@ export async function createTask(fields: {
     position: topPosition(),
     manualOrder: null,
     todayOrder: null,
+    ideaId: fields.ideaId ?? null,
     repeatRule: null, // этап 4
     repeatFrom: null,
     createdAt: ts,

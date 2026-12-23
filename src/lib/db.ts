@@ -27,6 +27,19 @@ export interface Direction {
   dirty: boolean
 }
 
+/** Идея: вернуться позже. Без срока, важности и «сделано» (README «Идеи»). */
+export interface Idea {
+  id: string
+  title: string
+  note: string | null
+  directionId: string | null
+  position: number
+  createdAt: string
+  updatedAt: string
+  deletedAt: string | null
+  dirty: boolean
+}
+
 export interface Task {
   id: string
   title: string
@@ -62,6 +75,8 @@ export interface Task {
    * не двигали. Отдельно от `manualOrder`: то место — в матрице, на оси дат.
    */
   todayOrder: number | null
+  /** Идея, из которой выросла задача; null — завели сразу задачей. */
+  ideaId: string | null
   /** 'daily' | 'everyN:3' | 'weekly:1,3,5' | 'monthly:15'; пусто — разовая. */
   repeatRule: string | null
   repeatFrom: string | null
@@ -104,6 +119,7 @@ export interface Meta {
 
 export const db = new Dexie('focus') as Dexie & {
   directions: EntityTable<Direction, 'id'>
+  ideas: EntityTable<Idea, 'id'>
   tasks: EntityTable<Task, 'id'>
   subtasks: EntityTable<Subtask, 'id'>
   settings: EntityTable<Setting, 'key'>
@@ -120,6 +136,9 @@ db.version(1).stores({
   settings: 'key',
   meta: 'key',
 })
+
+// 2 — идеи. Остальные таблицы Dexie переносит из прошлой версии сам.
+db.version(2).stores({ ideas: 'id' })
 
 export function newId(): string {
   return crypto.randomUUID()

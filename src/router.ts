@@ -6,6 +6,7 @@ import LoginView from './views/LoginView.vue'
 import SettingsView from './views/SettingsView.vue'
 import DirectionsView from './views/DirectionsView.vue'
 import DirectionView from './views/DirectionView.vue'
+import IdeasView from './views/IdeasView.vue'
 import MatrixView from './views/MatrixView.vue'
 import TodayView from './views/TodayView.vue'
 
@@ -28,6 +29,7 @@ export const router = createRouter({
     // `none` вместо id — задачи без направления: их тоже надо где-то
     // видеть, иначе теряются
     { path: '/directions/:id', name: 'direction', component: DirectionView },
+    { path: '/ideas', name: 'ideas', component: IdeasView, meta: { tabBar: true } },
     { path: '/settings', name: 'settings', component: SettingsView, meta: { tabBar: true } },
     // не требует сессии для показа — сам логин, страница обязана быть публичной
     { path: '/login', name: 'login', component: LoginView },

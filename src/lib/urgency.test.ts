@@ -19,6 +19,7 @@ function task(fields: Partial<Task> = {}): Task {
     position: 0,
     manualOrder: null,
     todayOrder: null,
+    ideaId: null,
     repeatRule: null,
     repeatFrom: null,
     createdAt: `${NOW}T10:00:00.000Z`,

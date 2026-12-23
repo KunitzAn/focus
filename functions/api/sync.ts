@@ -1,5 +1,5 @@
 import { and, eq, gt, inArray, sql } from 'drizzle-orm'
-import { directions, subtasks, tasks, userSettings } from '../../db/schema'
+import { directions, ideas, subtasks, tasks, userSettings } from '../../db/schema'
 import type { AuthedData } from '../_lib/context'
 import { getDb, type Db } from '../_lib/db'
 import type { Env } from '../_lib/env'
@@ -12,6 +12,17 @@ interface WireDirection {
   horizon: 'year' | 'someday'
   position: number
   archivedAt: string | null
+  createdAt: string
+  updatedAt: string
+  deletedAt: string | null
+}
+
+interface WireIdea {
+  id: string
+  directionId: string | null
+  title: string
+  note: string | null
+  position: number
   createdAt: string
   updatedAt: string
   deletedAt: string | null
@@ -35,6 +46,8 @@ interface WireTask {
   manualOrder: number | null
   /** Ручное место на «Сегодня»; null — не двигали. */
   todayOrder: number | null
+  /** Идея, из которой выросла задача. */
+  ideaId: string | null
   repeatRule: string | null
   repeatFrom: string | null
   createdAt: string
@@ -75,7 +88,7 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
   const since = new URL(ctx.request.url).searchParams.get('since')
   const sinceDate = since ? new Date(since) : null
 
-  const [directionRows, taskRows, subtaskRows, settingRows] = await Promise.all([
+  const [directionRows, ideaRows, taskRows, subtaskRows, settingRows] = await Promise.all([
     db
       .select()
       .from(directions)
@@ -84,6 +97,10 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
           ? and(eq(directions.userId, userId), gt(directions.serverUpdatedAt, sinceDate))
           : eq(directions.userId, userId),
       ),
+    db
+      .select()
+      .from(ideas)
+      .where(sinceDate ? and(eq(ideas.userId, userId), gt(ideas.serverUpdatedAt, sinceDate)) : eq(ideas.userId, userId)),
     db
       .select()
       .from(tasks)
@@ -109,6 +126,7 @@ export const onRequestGet: PagesFunction<Env, string, AuthedData> = async (ctx) 
   return json({
     serverTime: new Date().toISOString(),
     directions: directionRows.map(wireDirection),
+    ideas: ideaRows.map(wireIdea),
     tasks: taskRows.map(wireTask),
     subtasks: subtaskRows.map(wireSubtask),
     settings: settingRows.map(wireSetting),
@@ -131,6 +149,19 @@ function wireDirection(d: typeof directions.$inferSelect) {
   }
 }
 
+function wireIdea(i: typeof ideas.$inferSelect) {
+  return {
+    id: i.id,
+    directionId: i.directionId,
+    title: i.title,
+    note: i.note,
+    position: i.position,
+    createdAt: i.createdAt.toISOString(),
+    updatedAt: i.updatedAt.toISOString(),
+    deletedAt: i.deletedAt?.toISOString() ?? null,
+  }
+}
+
 function wireTask(t: typeof tasks.$inferSelect) {
   return {
     id: t.id,
@@ -146,6 +177,7 @@ function wireTask(t: typeof tasks.$inferSelect) {
     position: t.position,
     manualOrder: t.manualOrder,
     todayOrder: t.todayOrder,
+    ideaId: t.ideaId,
     repeatRule: t.repeatRule,
     repeatFrom: t.repeatFrom,
     createdAt: t.createdAt.toISOString(),
@@ -182,8 +214,8 @@ function wireSetting(s: typeof userSettings.$inferSelect) {
  * Last-write-wins по updatedAt (клиентское время — сравнение для конфликта
  * правок одной и той же строки, не для курсора синка, см. GET выше).
  *
- * Порядок directions → tasks → subtasks важен: у tasks есть FK на
- * direction_id, у subtasks — на task_id. Если офлайн завели направление и
+ * Порядок directions → ideas → tasks → subtasks важен: у ideas и tasks есть
+ * FK на direction_id, у tasks ещё и на idea_id, у subtasks — на task_id. Если офлайн завели направление и
  * задачу в нём за одну сессию, всё уезжает одним POST, и родитель должен
  * попасть в базу раньше ребёнка.
  *
@@ -209,6 +241,7 @@ const handlePost: PagesFunction<Env, string, AuthedData> = async (ctx) => {
   const userId = ctx.data.userId
   const body = await readJson<{
     directions?: WireDirection[]
+    ideas?: WireIdea[]
     tasks?: WireTask[]
     subtasks?: WireSubtask[]
     settings?: WireSetting[]
@@ -216,6 +249,7 @@ const handlePost: PagesFunction<Env, string, AuthedData> = async (ctx) => {
   if (!body) return error(400, 'invalid_body')
 
   const acceptedDirections = await upsertDirections(db, userId, body.directions ?? [])
+  const acceptedIdeas = await upsertIdeas(db, userId, body.ideas ?? [])
   const acceptedTasks = await upsertTasks(db, userId, body.tasks ?? [])
   const acceptedSubtasks = await upsertSubtasks(db, userId, body.subtasks ?? [])
   const acceptedSettings = await upsertSettings(db, userId, body.settings ?? [])
@@ -229,15 +263,17 @@ const handlePost: PagesFunction<Env, string, AuthedData> = async (ctx) => {
     return sent.map((r) => r.id).filter((id) => !ok.has(id))
   }
   const rejDirections = rejectedIds(body.directions ?? [], acceptedDirections)
+  const rejIdeas = rejectedIds(body.ideas ?? [], acceptedIdeas)
   const rejTasks = rejectedIds(body.tasks ?? [], acceptedTasks)
   const rejSubtasks = rejectedIds(body.subtasks ?? [], acceptedSubtasks)
   const acceptedKeys = new Set(acceptedSettings)
   const rejSettings = (body.settings ?? []).map((s) => s.key).filter((k) => !acceptedKeys.has(k))
 
-  const [curDirections, curTasks, curSubtasks, curSettings] = await Promise.all([
+  const [curDirections, curIdeas, curTasks, curSubtasks, curSettings] = await Promise.all([
     rejDirections.length
       ? db.select().from(directions).where(and(eq(directions.userId, userId), inArray(directions.id, rejDirections)))
       : [],
+    rejIdeas.length ? db.select().from(ideas).where(and(eq(ideas.userId, userId), inArray(ideas.id, rejIdeas))) : [],
     rejTasks.length ? db.select().from(tasks).where(and(eq(tasks.userId, userId), inArray(tasks.id, rejTasks))) : [],
     rejSubtasks.length
       ? db.select().from(subtasks).where(and(eq(subtasks.userId, userId), inArray(subtasks.id, rejSubtasks)))
@@ -251,12 +287,14 @@ const handlePost: PagesFunction<Env, string, AuthedData> = async (ctx) => {
     serverTime: new Date().toISOString(),
     accepted: {
       directions: acceptedDirections,
+      ideas: acceptedIdeas,
       tasks: acceptedTasks,
       subtasks: acceptedSubtasks,
       settings: acceptedSettings,
     },
     current: {
       directions: curDirections.map(wireDirection),
+      ideas: curIdeas.map(wireIdea),
       tasks: curTasks.map(wireTask),
       subtasks: curSubtasks.map(wireSubtask),
       settings: curSettings.map(wireSetting),
@@ -317,6 +355,41 @@ async function upsertDirections(db: Db, userId: number, rows: WireDirection[]): 
   return accepted.map((r) => r.id)
 }
 
+async function upsertIdeas(db: Db, userId: number, rows: WireIdea[]): Promise<string[]> {
+  if (rows.length === 0) return []
+  const accepted = await db
+    .insert(ideas)
+    .values(
+      rows.map((i) => ({
+        id: i.id,
+        userId,
+        directionId: i.directionId,
+        title: i.title,
+        note: i.note,
+        position: i.position,
+        createdAt: new Date(i.createdAt),
+        updatedAt: new Date(i.updatedAt),
+        serverUpdatedAt: sql`now()`,
+        deletedAt: i.deletedAt ? new Date(i.deletedAt) : null,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: ideas.id,
+      set: {
+        directionId: sql`excluded.direction_id`,
+        title: sql`excluded.title`,
+        note: sql`excluded.note`,
+        position: sql`excluded.position`,
+        updatedAt: sql`excluded.updated_at`,
+        serverUpdatedAt: sql`now()`,
+        deletedAt: sql`excluded.deleted_at`,
+      },
+      setWhere: sql`${ideas.userId} = ${userId} and excluded.updated_at >= ${ideas.updatedAt}`,
+    })
+    .returning({ id: ideas.id })
+  return accepted.map((r) => r.id)
+}
+
 async function upsertTasks(db: Db, userId: number, rows: WireTask[]): Promise<string[]> {
   if (rows.length === 0) return []
   const accepted = await db
@@ -338,6 +411,7 @@ async function upsertTasks(db: Db, userId: number, rows: WireTask[]): Promise<st
         // ?? null: старый клиент поля не шлёт, undefined в insert — это DEFAULT
         manualOrder: t.manualOrder ?? null,
         todayOrder: t.todayOrder ?? null,
+        ideaId: t.ideaId ?? null,
         repeatRule: t.repeatRule,
         repeatFrom: t.repeatFrom,
         createdAt: new Date(t.createdAt),
@@ -361,6 +435,7 @@ async function upsertTasks(db: Db, userId: number, rows: WireTask[]): Promise<st
         position: sql`excluded.position`,
         manualOrder: sql`excluded.manual_order`,
         todayOrder: sql`excluded.today_order`,
+        ideaId: sql`excluded.idea_id`,
         repeatRule: sql`excluded.repeat_rule`,
         repeatFrom: sql`excluded.repeat_from`,
         updatedAt: sql`excluded.updated_at`,

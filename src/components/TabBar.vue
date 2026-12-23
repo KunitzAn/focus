@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { CalendarCheck, Compass, Grid2x2, Settings } from '@lucide/vue'
+import { CalendarCheck, Compass, Grid2x2, Lightbulb } from '@lucide/vue'
 import { RouterLink, useRoute } from 'vue-router'
 
-// Четыре вкладки — потолок: пятая уже не читается на телефоне.
+// Четыре вкладки — потолок: пятая уже не читается на телефоне. Поэтому
+// настройки, куда заходят редко, — шестерёнкой в шапке «Сегодня».
 const tabs = [
   { to: '/', label: 'Сегодня', icon: CalendarCheck, color: 'var(--indigo)', match: (n: string) => n === 'today' },
   { to: '/matrix', label: 'Матрица', icon: Grid2x2, color: 'var(--plan)', match: (n: string) => n === 'matrix' },
   { to: '/directions', label: 'Цели', icon: Compass, color: 'var(--direction)', match: (n: string) => n === 'directions' || n === 'direction' },
-  { to: '/settings', label: 'Настройки', icon: Settings, color: 'var(--someday)', match: (n: string) => n === 'settings' },
+  { to: '/ideas', label: 'Идеи', icon: Lightbulb, color: 'var(--idea)', match: (n: string) => n === 'ideas' },
 ]
 const route = useRoute()
 </script>

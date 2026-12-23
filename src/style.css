@@ -23,6 +23,7 @@
   --unload: #f5a800;
   --someday: #8a85a0;
   --direction: #8f6bff;
+  --idea: #d9468f;
   --done: #16b653;
   /* «В работе» — бирюзовый: рядом с зелёным «сделано», но не он. */
   --doing: #00a39b;
@@ -51,6 +52,7 @@
     --unload: #ffc233;
     --someday: #9c97b2;
     --direction: #a58bff;
+    --idea: #ff7fb8;
     --done: #2ed36b;
     --doing: #2fd1c6;
 
@@ -77,6 +79,7 @@
   --color-unload: var(--unload);
   --color-someday: var(--someday);
   --color-direction: var(--direction);
+  --color-idea: var(--idea);
   --color-done: var(--done);
   --color-doing: var(--doing);
 }

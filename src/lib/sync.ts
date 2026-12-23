@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { api } from './api'
 import { checkSession, me } from './auth'
-import { db, type Direction, type Setting, type Subtask, type Task } from './db'
+import { db, type Direction, type Idea, type Setting, type Subtask, type Task } from './db'
 
 const LAST_SYNCED_AT_KEY = 'lastSyncedAt'
 const SYNCED_USER_ID_KEY = 'syncedUserId'
@@ -17,7 +17,8 @@ const SYNC_SCHEMA_KEY = 'syncSchema'
 // 2 — появился `startedAt` у задач («в работе»).
 // 3 — `manualOrder`: ручное место задачи в списке.
 // 4 — `todayOrder`: ручное место на «Сегодня».
-const SYNC_SCHEMA = 4
+// 5 — идеи и `ideaId` у задач.
+const SYNC_SCHEMA = 5
 // Сервер апсертит одним запросом на таблицу — в лимит Cloudflare по
 // сабзапросам не упираемся. Резать на части всё равно стоит: одна
 // VALUES-пачка в тысячи строк (разбор инбокса после долгого офлайна) — это
@@ -38,8 +39,9 @@ export interface PendingRow {
 
 /** Что именно ждёт отправки — список в Настройках. */
 export async function listPendingRows(): Promise<PendingRow[]> {
-  const [directions, tasks, subtasks, settings] = await Promise.all([
+  const [directions, ideas, tasks, subtasks, settings] = await Promise.all([
     db.directions.filter((r) => r.dirty).toArray(),
+    db.ideas.filter((r) => r.dirty).toArray(),
     db.tasks.filter((r) => r.dirty).toArray(),
     db.subtasks.filter((r) => r.dirty).toArray(),
     db.settings.filter((r) => r.dirty).toArray(),
@@ -47,6 +49,7 @@ export async function listPendingRows(): Promise<PendingRow[]> {
   const del = (d: string | null) => (d ? ' (удалено)' : '')
   return [
     ...directions.map((r) => ({ table: 'Направление', label: r.title + del(r.deletedAt), updatedAt: r.updatedAt })),
+    ...ideas.map((r) => ({ table: 'Идея', label: r.title + del(r.deletedAt), updatedAt: r.updatedAt })),
     ...tasks.map((r) => ({ table: 'Задача', label: r.title + del(r.deletedAt), updatedAt: r.updatedAt })),
     ...subtasks.map((r) => ({ table: 'Подзадача', label: r.title + del(r.deletedAt), updatedAt: r.updatedAt })),
     ...settings.map((r) => ({ table: 'Настройка', label: r.key + del(r.deletedAt), updatedAt: r.updatedAt })),
@@ -56,6 +59,7 @@ export async function listPendingRows(): Promise<PendingRow[]> {
 interface SyncResponse {
   serverTime: string
   directions: Omit<Direction, 'dirty'>[]
+  ideas: Omit<Idea, 'dirty'>[]
   tasks: Omit<Task, 'dirty'>[]
   subtasks: Omit<Subtask, 'dirty'>[]
   settings: Omit<Setting, 'dirty'>[]
@@ -65,6 +69,7 @@ interface PushResponse {
   serverTime: string
   accepted: {
     directions: string[]
+    ideas: string[]
     tasks: string[]
     subtasks: string[]
     settings: string[] // ключи, а не id — своего id у настроек нет
@@ -95,8 +100,9 @@ export async function getSyncedUserId(): Promise<number | null> {
  * новее чужой синхронизации, то есть почти ничего).
  */
 async function resetLocalData(): Promise<void> {
-  await db.transaction('rw', [db.directions, db.tasks, db.subtasks, db.settings, db.meta], async () => {
+  await db.transaction('rw', [db.directions, db.ideas, db.tasks, db.subtasks, db.settings, db.meta], async () => {
     await db.directions.clear()
+    await db.ideas.clear()
     await db.tasks.clear()
     await db.subtasks.clear()
     await db.settings.clear()
@@ -127,8 +133,9 @@ function shouldTake(
  * снимаем dirty: курсор pull уже ушёл дальше, сама она больше не приедет.
  */
 async function takeServerVersions(current: NonNullable<PushResponse['current']>): Promise<void> {
-  await db.transaction('rw', [db.directions, db.tasks, db.subtasks, db.settings], async () => {
+  await db.transaction('rw', [db.directions, db.ideas, db.tasks, db.subtasks, db.settings], async () => {
     for (const r of current.directions) await db.directions.put({ ...r, dirty: false })
+    for (const r of current.ideas) await db.ideas.put({ ...r, dirty: false })
     for (const r of current.tasks) await db.tasks.put({ ...r, dirty: false })
     for (const r of current.subtasks) await db.subtasks.put({ ...r, dirty: false })
     for (const r of current.settings) await db.settings.put({ ...r, dirty: false })
@@ -136,10 +143,14 @@ async function takeServerVersions(current: NonNullable<PushResponse['current']>)
 }
 
 async function mergePulled(res: SyncResponse, fullRefresh: boolean): Promise<void> {
-  await db.transaction('rw', [db.directions, db.tasks, db.subtasks, db.settings], async () => {
+  await db.transaction('rw', [db.directions, db.ideas, db.tasks, db.subtasks, db.settings], async () => {
     for (const d of res.directions) {
       const local = await db.directions.get(d.id)
       if (shouldTake(local, d, fullRefresh)) await db.directions.put({ ...d, dirty: false })
+    }
+    for (const i of res.ideas) {
+      const local = await db.ideas.get(i.id)
+      if (shouldTake(local, i, fullRefresh)) await db.ideas.put({ ...i, dirty: false })
     }
     for (const t of res.tasks) {
       const local = await db.tasks.get(t.id)
@@ -158,30 +169,33 @@ async function mergePulled(res: SyncResponse, fullRefresh: boolean): Promise<voi
 
 interface PushChunk {
   directions: Direction[]
+  ideas: Idea[]
   tasks: Task[]
   subtasks: Subtask[]
   settings: Setting[]
 }
 
 /**
- * Directions режутся впереди tasks по тому же индексу, tasks — впереди
- * subtasks: у задач FK на direction_id, у подзадач — на task_id, а сервер
+ * Directions и ideas режутся впереди tasks по тому же индексу, tasks —
+ * впереди subtasks: у задач FK на direction_id и idea_id, у подзадач — на task_id, а сервер
  * обрабатывает их в этом порядке внутри одного запроса (см.
  * functions/api/sync.ts). Для обычных объёмов (десятки строк) родитель и
  * ребёнок всегда попадают в один и тот же или более ранний чанк.
  */
 function chunkPush(
   directionsArr: Direction[],
+  ideasArr: Idea[],
   tasksArr: Task[],
   subtasksArr: Subtask[],
   settingsArr: Setting[],
 ): PushChunk[] {
-  const max = Math.max(directionsArr.length, tasksArr.length, subtasksArr.length, settingsArr.length)
-  if (max === 0) return [{ directions: [], tasks: [], subtasks: [], settings: [] }]
+  const max = Math.max(directionsArr.length, ideasArr.length, tasksArr.length, subtasksArr.length, settingsArr.length)
+  if (max === 0) return [{ directions: [], ideas: [], tasks: [], subtasks: [], settings: [] }]
   const chunks: PushChunk[] = []
   for (let i = 0; i < max; i += PUSH_CHUNK_SIZE) {
     chunks.push({
       directions: directionsArr.slice(i, i + PUSH_CHUNK_SIZE),
+      ideas: ideasArr.slice(i, i + PUSH_CHUNK_SIZE),
       tasks: tasksArr.slice(i, i + PUSH_CHUNK_SIZE),
       subtasks: subtasksArr.slice(i, i + PUSH_CHUNK_SIZE),
       settings: settingsArr.slice(i, i + PUSH_CHUNK_SIZE),
@@ -191,13 +205,14 @@ function chunkPush(
 }
 
 async function updatePendingCount(): Promise<void> {
-  const [directions, tasks, subtasks, settings] = await Promise.all([
+  const [directions, ideas, tasks, subtasks, settings] = await Promise.all([
     db.directions.toArray(),
+    db.ideas.toArray(),
     db.tasks.toArray(),
     db.subtasks.toArray(),
     db.settings.toArray(),
   ])
-  pendingCount.value = [...directions, ...tasks, ...subtasks, ...settings].filter((r) => r.dirty).length
+  pendingCount.value = [...directions, ...ideas, ...tasks, ...subtasks, ...settings].filter((r) => r.dirty).length
 }
 
 /**
@@ -262,11 +277,13 @@ async function runSyncOnce(): Promise<void> {
     await mergePulled(pulled, fullRefresh)
 
     const dirtyDirections = (await db.directions.toArray()).filter((r) => r.dirty)
+    const dirtyIdeas = (await db.ideas.toArray()).filter((r) => r.dirty)
     const dirtyTasks = (await db.tasks.toArray()).filter((r) => r.dirty)
     const dirtySubtasks = (await db.subtasks.toArray()).filter((r) => r.dirty)
     const dirtySettings = (await db.settings.toArray()).filter((r) => r.dirty)
 
     const acceptedDirections = new Set<string>()
+    const acceptedIdeas = new Set<string>()
     const acceptedTasks = new Set<string>()
     const acceptedSubtasks = new Set<string>()
     const acceptedSettings = new Set<string>()
@@ -274,12 +291,13 @@ async function runSyncOnce(): Promise<void> {
     let sent = 0
     let taken = 0
 
-    for (const chunk of chunkPush(dirtyDirections, dirtyTasks, dirtySubtasks, dirtySettings)) {
-      const size = chunk.directions.length + chunk.tasks.length + chunk.subtasks.length + chunk.settings.length
+    for (const chunk of chunkPush(dirtyDirections, dirtyIdeas, dirtyTasks, dirtySubtasks, dirtySettings)) {
+      const size = Object.values(chunk).reduce((n, rows) => n + rows.length, 0)
       if (size === 0) continue
       sent += size
       const pushed = await api.post<PushResponse>('/api/sync', chunk)
       pushed.accepted.directions.forEach((id) => acceptedDirections.add(id))
+      pushed.accepted.ideas.forEach((id) => acceptedIdeas.add(id))
       pushed.accepted.tasks.forEach((id) => acceptedTasks.add(id))
       pushed.accepted.subtasks.forEach((id) => acceptedSubtasks.add(id))
       pushed.accepted.settings.forEach((key) => acceptedSettings.add(key))
@@ -291,6 +309,7 @@ async function runSyncOnce(): Promise<void> {
     }
 
     await db.directions.where('id').anyOf([...acceptedDirections]).modify({ dirty: false })
+    await db.ideas.where('id').anyOf([...acceptedIdeas]).modify({ dirty: false })
     await db.tasks.where('id').anyOf([...acceptedTasks]).modify({ dirty: false })
     await db.subtasks.where('id').anyOf([...acceptedSubtasks]).modify({ dirty: false })
     await db.settings.where('key').anyOf([...acceptedSettings]).modify({ dirty: false })
@@ -301,7 +320,8 @@ async function runSyncOnce(): Promise<void> {
     lastSyncReport.value = {
       at: new Date().toISOString(),
       sent,
-      accepted: acceptedDirections.size + acceptedTasks.size + acceptedSubtasks.size + acceptedSettings.size,
+      accepted:
+        acceptedDirections.size + acceptedIdeas.size + acceptedTasks.size + acceptedSubtasks.size + acceptedSettings.size,
       taken,
     }
   } catch (err) {

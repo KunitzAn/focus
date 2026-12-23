@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { Star, Trash2, X } from '@lucide/vue'
-import { computed, ref, watch } from 'vue'
+import { Lightbulb, Star, Trash2, X } from '@lucide/vue'
+import { ref, watch } from 'vue'
 import { shiftDate, todayLocalDate } from '../lib/date'
-import { db, type Direction, type Task } from '../lib/db'
-import { aliveDirections, byDirectionPosition } from '../lib/directions'
+import type { Idea, Task } from '../lib/db'
+import { taskToIdea } from '../lib/ideas'
 import { createTask, deleteTask, updateTask } from '../lib/tasks'
 import { offerUndo } from '../lib/undo'
-import { useLiveQuery } from '../lib/useLiveQuery'
+import DirectionSelect from './DirectionSelect.vue'
 
 /**
  * Форма задачи — шторка снизу. Одна и та же для создания и правки: поля
@@ -21,8 +21,10 @@ const props = withDefaults(
     open: boolean
     /** Экран направления создаёт задачи сразу в нём. */
     defaultDirectionId?: string | null
+    /** Новая задача из идеи: берём её текст и запоминаем связь. */
+    idea?: Idea | null
   }>(),
-  { defaultDirectionId: null },
+  { defaultDirectionId: null, idea: null },
 )
 const emit = defineEmits<{ close: [] }>()
 
@@ -35,15 +37,6 @@ const urgency = ref<'' | 'yes' | 'no'>('')
 /** '' — без направления. */
 const directionId = ref('')
 
-// Архивные в выборе не показываем, но если задача уже привязана к
-// архивному — показываем, иначе при сохранении связь молча потерялась бы.
-const allDirections = useLiveQuery<Direction[]>(() => db.directions.toArray(), [])
-const directions = computed(() =>
-  aliveDirections(allDirections.value)
-    .filter((d) => !d.archivedAt || d.id === directionId.value)
-    .sort(byDirectionPosition),
-)
-
 const URGENCY_OPTIONS = [
   { value: '', label: 'По сроку' },
   { value: 'yes', label: 'Горит' },
@@ -54,12 +47,12 @@ watch(
   () => [props.open, props.task] as const,
   ([open, task]) => {
     if (!open) return
-    title.value = task?.title ?? ''
-    note.value = task?.note ?? ''
+    title.value = (task ?? props.idea)?.title ?? ''
+    note.value = (task ?? props.idea)?.note ?? ''
     dueDate.value = task?.dueDate ?? ''
     important.value = task?.important ?? false
     urgency.value = task?.urgentManual === null || task?.urgentManual === undefined ? '' : task.urgentManual ? 'yes' : 'no'
-    directionId.value = task ? (task.directionId ?? '') : (props.defaultDirectionId ?? '')
+    directionId.value = task ? (task.directionId ?? '') : (props.idea?.directionId ?? props.defaultDirectionId ?? '')
   },
   { immediate: true },
 )
@@ -89,9 +82,28 @@ async function save() {
     const dateChanged = fields.dueDate !== props.task.dueDate
     await updateTask(props.task.id, { ...fields, inbox: false, ...(dateChanged ? { manualOrder: null, todayOrder: null } : {}) })
   } else {
-    await createTask(fields)
+    const idea = props.idea
+    const id = await createTask({ ...fields, ideaId: idea?.id ?? null })
+    if (idea) offerUndo(`«${t}» — в планах`, () => deleteTask(id))
   }
   emit('close')
+}
+
+/**
+ * Не план, а идея: берём то, что сейчас в полях, — правки, сделанные перед
+ * нажатием, не должны пропасть.
+ */
+async function toIdea() {
+  const task = props.task
+  const t = title.value.trim()
+  if (!task || !t) return
+  const undo = await taskToIdea(task, {
+    title: t,
+    note: note.value.trim() || null,
+    directionId: directionId.value || null,
+  })
+  emit('close')
+  offerUndo(`«${t}» — в идеях`, undo)
 }
 
 /**
@@ -142,7 +154,7 @@ async function remove() {
       v-model="note"
       rows="3"
       placeholder="Заметка"
-      class="rounded-2xl bg-card-solid/60 border border-line p-3 text-sm text-ink outline-none focus:ring-2 focus:ring-accent resize-none"
+      class="rounded-2xl bg-card-solid/60 border border-line p-3 text-sm text-ink outline-none focus:ring-2 focus:ring-accent resize-none shrink-0"
     />
 
     <button
@@ -188,20 +200,7 @@ async function remove() {
       />
     </div>
 
-    <div class="flex flex-col gap-2">
-      <!-- Направление одно и необязательное — вместо тегов, которые
-           расползаются (README «Направления») -->
-      <span class="label-section text-muted px-1">Направление</span>
-      <select
-        v-model="directionId"
-        class="rounded-2xl bg-card-solid/60 border border-line p-3 text-sm text-ink outline-none focus:ring-2 focus:ring-accent"
-      >
-        <option value="">Без направления</option>
-        <option v-for="d in directions" :key="d.id" :value="d.id">
-          {{ d.title }}{{ d.archivedAt ? ' (в архиве)' : '' }}
-        </option>
-      </select>
-    </div>
+    <DirectionSelect v-model="directionId" />
 
     <div class="flex flex-col gap-2">
       <span class="label-section text-muted px-1">Срочность</span>
@@ -234,6 +233,18 @@ async function remove() {
       :style="{ boxShadow: '0 10px 24px -8px color-mix(in srgb, var(--accent) 65%, transparent)' }"
     >
       Готово
+    </button>
+
+    <!-- У сделанной кнопки нет: она уже не идея -->
+    <button
+      v-if="task && !task.doneAt"
+      type="button"
+      :disabled="!title.trim()"
+      @click="toIdea"
+      class="self-center px-4 py-2 text-sm font-medium text-idea flex items-center gap-1.5 disabled:opacity-40 tappable"
+    >
+      <Lightbulb :size="16" />
+      Убрать в идеи
     </button>
   </div>
   </Transition>

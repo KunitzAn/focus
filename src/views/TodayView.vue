@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowRight, ChevronRight, Inbox, Plus } from '@lucide/vue'
+import { ArrowRight, ChevronRight, Inbox, Plus, Settings } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import TaskRow from '../components/TaskRow.vue'
@@ -165,6 +165,9 @@ function openNew() {
           <p class="label-section text-muted">{{ todayLabel }}</p>
           <h1 class="mt-0.5 text-[1.75rem] font-bold tracking-tight text-ink leading-none">Сегодня</h1>
         </div>
+        <RouterLink to="/settings" aria-label="Настройки" class="shrink-0 p-2 text-muted tappable">
+          <Settings :size="20" />
+        </RouterLink>
         <button
           type="button"
           aria-label="Новая задача"

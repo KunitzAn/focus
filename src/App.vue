@@ -12,6 +12,7 @@ const SECTION_COLOR: Record<string, string> = {
   matrix: 'var(--plan)',
   directions: 'var(--direction)',
   direction: 'var(--direction)',
+  ideas: 'var(--idea)',
   settings: 'var(--someday)',
 }
 watchEffect(() => {
