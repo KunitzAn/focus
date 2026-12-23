@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { ChevronLeft, Pencil, Plus, Sprout } from '@lucide/vue'
+import { ChevronLeft, Pencil, Sprout } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import DirectionSheet from '../components/DirectionSheet.vue'
+import FoldCard from '../components/FoldCard.vue'
+import PlusOrb from '../components/motion/PlusOrb.vue'
 import TaskRow from '../components/TaskRow.vue'
 import TaskSheet from '../components/TaskSheet.vue'
+import { isOpen } from '../lib/closing'
 import { relativeDayLabel } from '../lib/date'
 import { db, type Direction, type Task } from '../lib/db'
 import { aliveDirections, directionStats, STALE_WEEKS } from '../lib/directions'
 import { alive, byDoneDesc, byDue } from '../lib/tasks'
 import { useLiveQuery } from '../lib/useLiveQuery'
+import { useTasks } from '../lib/useTasks'
 
 /**
  * Одно направление со своими задачами. Особый id `none` — задачи, не
@@ -20,7 +24,7 @@ const id = computed(() => String(route.params.id))
 const loose = computed(() => id.value === 'none')
 
 const directions = useLiveQuery<Direction[]>(() => db.directions.toArray(), [])
-const allTasks = useLiveQuery<Task[]>(() => db.tasks.toArray(), [])
+const allTasks = useTasks()
 
 const direction = computed(
   () => aliveDirections(directions.value).find((d) => d.id === id.value) ?? null,
@@ -29,8 +33,8 @@ const direction = computed(
 const mine = computed(() =>
   alive(allTasks.value).filter((t) => (loose.value ? !t.directionId : t.directionId === id.value)),
 )
-const open = computed(() => mine.value.filter((t) => !t.doneAt).sort(byDue))
-const done = computed(() => mine.value.filter((t) => t.doneAt).sort(byDoneDesc))
+const open = computed(() => mine.value.filter(isOpen).sort(byDue))
+const done = computed(() => mine.value.filter((t) => !isOpen(t)).sort(byDoneDesc))
 const stats = computed(() => directionStats(mine.value))
 
 const title = computed(() => (loose.value ? 'Без направления' : (direction.value?.title ?? 'Направление')))
@@ -51,7 +55,7 @@ function openNewTask() {
 </script>
 
 <template>
-  <main class="min-h-dvh pb-24 px-4 pt-[env(safe-area-inset-top)] bg-bg">
+  <main class="min-h-dvh pb-24 px-4 pt-[env(safe-area-inset-top)]">
     <div class="mx-auto max-w-md flex flex-col gap-4">
       <header class="pt-5 flex items-center gap-2">
         <RouterLink to="/directions" aria-label="Назад" class="shrink-0 p-1 -ml-1 text-muted">
@@ -67,15 +71,7 @@ function openNewTask() {
         >
           <Pencil :size="18" />
         </button>
-        <button
-          type="button"
-          aria-label="Новая задача"
-          @click="openNewTask"
-          class="shrink-0 w-11 h-11 rounded-2xl grid place-items-center text-white bg-accent pressable"
-          :style="{ boxShadow: '0 8px 20px -6px color-mix(in srgb, var(--accent) 60%, transparent)' }"
-        >
-          <Plus :size="20" :stroke-width="2.5" />
-        </button>
+        <PlusOrb label="Новая задача" @click="openNewTask" />
       </header>
 
       <section v-if="direction" class="glass rounded-2xl p-4 flex flex-col gap-2 glow" style="--glow: var(--direction)">
@@ -105,12 +101,9 @@ function openNewTask() {
         {{ loose ? 'Все задачи разложены по направлениям.' : 'Ни одной задачи. Что сделать, чтобы сдвинуть это с места?' }}
       </p>
 
-      <details v-if="done.length" class="glass rounded-2xl p-3">
-        <summary class="text-sm text-muted cursor-pointer">Сделано — {{ done.length }}</summary>
-        <div class="flex flex-col gap-2 pt-3">
-          <TaskRow v-for="task in done" :key="task.id" :task="task" @open="openTask" />
-        </div>
-      </details>
+      <FoldCard v-if="done.length" title="Сделано" :count="done.length">
+        <TaskRow v-for="task in done" :key="task.id" :task="task" @open="openTask" />
+      </FoldCard>
     </div>
 
     <DirectionSheet :open="editOpen" :direction="direction" @close="editOpen = false" />

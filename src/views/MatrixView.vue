@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { vAutoAnimate } from '@formkit/auto-animate/vue'
-import { Inbox, Play, Plus, TriangleAlert } from '@lucide/vue'
+import { Inbox, Play, TriangleAlert } from '@lucide/vue'
 import { computed, ref } from 'vue'
+import FoldCard from '../components/FoldCard.vue'
+import PlusOrb from '../components/motion/PlusOrb.vue'
+import RollingNumber from '../components/motion/RollingNumber.vue'
 import QuadrantGrid from '../components/QuadrantGrid.vue'
 import QuadrantPicker from '../components/QuadrantPicker.vue'
 import TaskRow from '../components/TaskRow.vue'
 import TaskSheet from '../components/TaskSheet.vue'
-import { db, type Task } from '../lib/db'
+import { isOpen } from '../lib/closing'
+import type { Task } from '../lib/db'
 import { taskToIdea } from '../lib/ideas'
 import { urgentDays } from '../lib/settings'
 import {
@@ -22,7 +26,7 @@ import {
 import { offerUndo } from '../lib/undo'
 import { QUADRANTS, quadrantOf, type Quadrant } from '../lib/urgency'
 import { useDragToQuadrant } from '../lib/useDragToQuadrant'
-import { useLiveQuery } from '../lib/useLiveQuery'
+import { useTasks } from '../lib/useTasks'
 
 /**
  * Матрица — не хранилище, а взгляд на задачи: квадрант вычисляется из
@@ -33,8 +37,8 @@ import { useLiveQuery } from '../lib/useLiveQuery'
  * Инбокс стоит над квадрантами: неразобранная задача ещё не лежит ни в
  * одном из них.
  */
-const all = useLiveQuery<Task[]>(() => db.tasks.toArray(), [])
-const openTasks = computed(() => alive(all.value).filter((t) => !t.doneAt))
+const all = useTasks()
+const openTasks = computed(() => alive(all.value).filter(isOpen))
 
 /**
  * Фильтр «в работе»: оставляет только начатое. Нужен, чтобы ответить на
@@ -73,7 +77,7 @@ function rows(quadrant: Quadrant): Task[] {
  */
 const DO_OVERLOAD = 5
 
-const done = computed(() => alive(all.value).filter((t) => t.doneAt).sort(byDoneDesc))
+const done = computed(() => alive(all.value).filter((t) => !isOpen(t)).sort(byDoneDesc))
 
 // --- разбор --------------------------------------------------------------
 async function reviewed(task: Task) {
@@ -173,22 +177,14 @@ function scrollToQuadrant(quadrant: Quadrant) {
 </script>
 
 <template>
-  <main class="min-h-dvh pb-24 px-4 pt-[env(safe-area-inset-top)] bg-bg">
+  <main class="min-h-dvh pb-24 px-4 pt-[env(safe-area-inset-top)]">
     <div class="mx-auto max-w-md flex flex-col gap-4">
       <header class="pt-5 flex items-center gap-3">
         <div class="flex-1 min-w-0">
           <h1 class="text-[1.75rem] font-bold tracking-tight text-ink leading-none">Матрица</h1>
           <p class="mt-1 text-xs text-muted">Квадрант считается сам — из важности и срока</p>
         </div>
-        <button
-          type="button"
-          aria-label="Новая задача"
-          @click="openNew"
-          class="shrink-0 w-11 h-11 rounded-2xl grid place-items-center text-white bg-accent shadow-lg pressable"
-          :style="{ boxShadow: '0 8px 20px -6px color-mix(in srgb, var(--accent) 60%, transparent)' }"
-        >
-          <Plus :size="20" :stroke-width="2.5" />
-        </button>
+        <PlusOrb label="Новая задача" @click="openNew" />
       </header>
 
       <QuadrantGrid :counts="counts" :overload-at="DO_OVERLOAD" @pick="scrollToQuadrant" />
@@ -211,23 +207,27 @@ function scrollToQuadrant(quadrant: Quadrant) {
         <h2 class="label-section text-ink flex items-center gap-2">
           <Inbox :size="15" class="text-indigo" />
           Разобрать
-          <span class="rounded-full px-1.5 py-0.5 text-[0.625rem] bg-indigo/15 text-indigo">{{ inbox.length }}</span>
+          <span class="rounded-full px-1.5 py-0.5 text-[0.625rem] bg-indigo/15 text-indigo">
+            <RollingNumber :value="inbox.length" />
+          </span>
         </h2>
         <p class="text-xs text-muted leading-snug">
           Поставь срок или важность — задача встанет в свой квадрант сама. Или убери из инбокса, и она
           уйдёт в «Когда-нибудь». Не план, а просто мысль на потом — кидай в идеи.
         </p>
-        <div v-for="task in inbox" :key="task.id" class="flex flex-col gap-1">
-          <TaskRow
-            :task="task"
-            movable
-            :dragging="dragging?.id === task.id"
-            @open="openTask"
-            @grab="startDrag"
-          />
-          <div class="self-end flex gap-2 text-[0.6875rem]">
-            <button type="button" @click="toIdea(task)" class="text-idea font-medium px-2 py-0.5 tappable">В идеи</button>
-            <button type="button" @click="reviewed(task)" class="text-muted px-2 py-0.5 tappable">Убрать из инбокса</button>
+        <div v-auto-animate class="flex flex-col gap-2">
+          <div v-for="task in inbox" :key="task.id" class="flex flex-col gap-1">
+            <TaskRow
+              :task="task"
+              movable
+              :dragging="dragging?.id === task.id"
+              @open="openTask"
+              @grab="startDrag"
+            />
+            <div class="self-end flex gap-2 text-[0.6875rem]">
+              <button type="button" @click="toIdea(task)" class="text-idea font-medium px-2 py-0.5 tappable">В идеи</button>
+              <button type="button" @click="reviewed(task)" class="text-muted px-2 py-0.5 tappable">Убрать из инбокса</button>
+            </div>
           </div>
         </div>
       </section>
@@ -259,7 +259,7 @@ function scrollToQuadrant(quadrant: Quadrant) {
               backgroundColor: `color-mix(in srgb, ${q.color} 14%, transparent)`,
             }"
           >
-            {{ byQuadrant[q.key].length }}
+            <RollingNumber :value="byQuadrant[q.key].length" />
           </span>
           <span class="flex-1" />
           <span class="text-[0.6875rem] text-muted opacity-70">{{ q.hint }}</span>
@@ -304,12 +304,9 @@ function scrollToQuadrant(quadrant: Quadrant) {
         </div>
       </section>
 
-      <details v-if="done.length" class="glass rounded-3xl p-3">
-        <summary class="label-section text-muted cursor-pointer select-none">Сделано — {{ done.length }}</summary>
-        <div class="flex flex-col gap-2 pt-3">
-          <TaskRow v-for="task in done" :key="task.id" :task="task" @open="openTask" />
-        </div>
-      </details>
+      <FoldCard v-if="done.length" title="Сделано" :count="done.length">
+        <TaskRow v-for="task in done" :key="task.id" :task="task" @open="openTask" />
+      </FoldCard>
     </div>
 
     <!-- «Призрак» под пальцем. pointer-events-none обязателен: иначе он сам

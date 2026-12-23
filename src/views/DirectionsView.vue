@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Plus, Sprout } from '@lucide/vue'
+import { Sprout } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import DirectionSheet from '../components/DirectionSheet.vue'
+import PlusOrb from '../components/motion/PlusOrb.vue'
 import { db, type Direction, type Task } from '../lib/db'
 import { aliveDirections, byDirectionPosition, directionStats, STALE_WEEKS } from '../lib/directions'
 import { useLiveQuery } from '../lib/useLiveQuery'
@@ -47,19 +48,11 @@ const HORIZON_LABEL: Record<Direction['horizon'], string> = {
 </script>
 
 <template>
-  <main class="min-h-dvh pb-24 px-4 pt-[env(safe-area-inset-top)] bg-bg">
+  <main class="min-h-dvh pb-24 px-4 pt-[env(safe-area-inset-top)]">
     <div class="mx-auto max-w-md flex flex-col gap-4">
       <header class="pt-5 flex items-center gap-3">
         <h1 class="flex-1 text-[1.75rem] font-bold tracking-tight text-ink">Направления</h1>
-        <button
-          type="button"
-          aria-label="Новое направление"
-          @click="openNew"
-          class="shrink-0 w-11 h-11 rounded-2xl grid place-items-center text-white bg-accent pressable"
-          :style="{ boxShadow: '0 8px 20px -6px color-mix(in srgb, var(--accent) 60%, transparent)' }"
-        >
-          <Plus :size="20" :stroke-width="2.5" />
-        </button>
+        <PlusOrb label="Новое направление" @click="openNew" />
       </header>
 
       <template v-if="active.length">

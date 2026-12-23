@@ -11,6 +11,8 @@ import {
   type PasskeyInfo,
 } from '../lib/passkey'
 import { setSetting, urgentDays } from '../lib/settings'
+import { playWelcome, welcomeSettings } from '../lib/welcome'
+import type { WelcomeMode } from '../welcome'
 import { lastSyncError, lastSyncReport, listPendingRows, pendingCount, runSync, syncing, type PendingRow } from '../lib/sync'
 
 // --- Face ID (passkey) ---------------------------------------------------
@@ -95,6 +97,12 @@ const syncMessage = computed(() => {
 // --- Матрица -------------------------------------------------------------
 const URGENT_DAYS_OPTIONS = [1, 2, 3, 5, 7]
 
+// --- Заставка ------------------------------------------------------------
+const WELCOME_MODES: { value: WelcomeMode; label: string }[] = [
+  { value: 'full', label: 'Полная' },
+  { value: 'short', label: 'Короткая' },
+]
+
 // --- Аккаунт -------------------------------------------------------------
 async function signOut() {
   // Локальные данные не стираем: они понадобятся, если войдёт тот же
@@ -105,7 +113,7 @@ async function signOut() {
 </script>
 
 <template>
-  <main class="min-h-dvh pb-24 px-4 pt-[env(safe-area-inset-top)] bg-bg">
+  <main class="min-h-dvh pb-24 px-4 pt-[env(safe-area-inset-top)]">
     <div class="mx-auto max-w-md flex flex-col gap-4">
       <header class="pt-5">
         <h1 class="text-[1.75rem] font-bold tracking-tight text-ink">Настройки</h1>
@@ -135,6 +143,33 @@ async function signOut() {
             {{ days }}
           </button>
         </div>
+      </section>
+
+      <section class="glass rounded-2xl p-4 flex flex-col gap-3">
+        <label class="flex items-center justify-between gap-3">
+          <h2 class="text-sm font-semibold text-ink">Заставка при открытии</h2>
+          <input v-model="welcomeSettings.enabled" type="checkbox" role="switch" class="switch" />
+        </label>
+        <template v-if="welcomeSettings.enabled">
+          <p class="text-sm text-muted">Короткая — без стикеров и фразы: смахнула, и сразу приложение.</p>
+          <div class="flex gap-2">
+            <button
+              v-for="mode in WELCOME_MODES"
+              :key="mode.value"
+              type="button"
+              :aria-pressed="welcomeSettings.mode === mode.value"
+              @click="welcomeSettings.mode = mode.value"
+              class="flex-1 rounded-xl border py-2 text-xs"
+              :class="welcomeSettings.mode === mode.value ? 'border-transparent text-accent' : 'border-line text-muted'"
+              :style="welcomeSettings.mode === mode.value ? { backgroundColor: 'color-mix(in srgb, var(--accent) 12%, transparent)' } : undefined"
+            >
+              {{ mode.label }}
+            </button>
+          </div>
+          <button type="button" @click="playWelcome" class="self-start py-1 text-sm font-medium text-accent tappable">
+            Посмотреть
+          </button>
+        </template>
       </section>
 
       <section v-if="canUsePasskey" class="glass rounded-2xl p-4 flex flex-col gap-3">
@@ -199,3 +234,39 @@ async function signOut() {
     </div>
   </main>
 </template>
+
+<style scoped>
+/* Переключатель как в iOS: нажатый бегунок вытягивается к середине */
+.switch {
+  appearance: none;
+  flex: none;
+  width: 51px;
+  height: 31px;
+  border-radius: 16px;
+  background: var(--line);
+  transition: background-color 0.2s ease;
+}
+.switch::before {
+  content: '';
+  display: block;
+  width: 27px;
+  height: 27px;
+  margin: 2px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+  transition: transform 0.36s var(--spring), width 0.15s ease;
+}
+.switch:active::before {
+  width: 31px;
+}
+.switch:checked {
+  background: var(--done);
+}
+.switch:checked::before {
+  transform: translateX(20px);
+}
+.switch:checked:active::before {
+  transform: translateX(16px);
+}
+</style>

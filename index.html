@@ -50,9 +50,11 @@
     <!-- Критический CSS: фон сразу в цвет приложения (светлый или тёмный),
          без белой вспышки до монтирования Vue. -->
     <style>
-      html, body { background: #f6f6f9; margin: 0; }
+      /* Только html: фон у body закрыл бы цветные пятна (style.css) */
+      html { background: #f6f6f9; }
+      body { margin: 0; }
       @media (prefers-color-scheme: dark) {
-        html, body { background: #111115; }
+        html { background: #111115; }
       }
       #app-loading {
         position: fixed;

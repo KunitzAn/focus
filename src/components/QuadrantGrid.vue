@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { TriangleAlert } from '@lucide/vue'
 import { QUADRANTS, type Quadrant } from '../lib/urgency'
+import RollingNumber from './motion/RollingNumber.vue'
 
 /**
  * Матрица квадратом — карта, а не список. Сами задачи живут ниже, блоками
@@ -49,13 +50,15 @@ const emit = defineEmits<{ pick: [quadrant: Quadrant] }>()
         >
           <span class="label-section" :style="{ color: q.color }">{{ q.title }}</span>
           <span class="flex items-end gap-1.5">
-            <span class="text-2xl font-bold leading-none" :class="counts[q.key] ? 'text-ink' : 'text-muted opacity-40'">
-              {{ counts[q.key] }}
-            </span>
+            <RollingNumber
+              :value="counts[q.key]"
+              class="text-2xl font-bold"
+              :class="counts[q.key] ? 'text-ink' : 'text-muted opacity-40'"
+            />
             <TriangleAlert
               v-if="q.key === 'do' && counts.do > overloadAt"
               :size="14"
-              class="text-do mb-0.5"
+              class="text-do mb-1.5"
             />
           </span>
         </button>

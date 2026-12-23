@@ -1,3 +1,4 @@
+import { holdClosing, releaseClosing } from './closing'
 import { todayLocalDate } from './date'
 import { db, newId, type Task } from './db'
 import { runSync } from './sync'
@@ -81,13 +82,20 @@ export async function updateTask(id: string, patch: Partial<Omit<Task, 'id' | 'd
 /**
  * Закрыли — значит уже не «в работе»: иначе сделанные задачи навсегда
  * оставались бы в этом статусе и засоряли бы и фильтр, и счётчик.
+ *
+ * На экране строка ещё мгновение стоит на месте (closing.ts). Сняли галочку
+ * за это время — значит промахнулись: возвращаем и «в работе», и место.
  */
 export async function toggleDone(task: Task): Promise<void> {
-  const done = task.doneAt ? null : now()
+  if (task.doneAt) {
+    await updateTask(task.id, { doneAt: null, ...releaseClosing(task.id) })
+    return
+  }
+  holdClosing(task)
   await updateTask(task.id, {
-    doneAt: done,
+    doneAt: now(),
     // Была «в работе» — её место на «Сегодня» относилось к тому блоку
-    ...(done && task.startedAt ? { startedAt: null, todayOrder: null } : {}),
+    ...(task.startedAt ? { startedAt: null, todayOrder: null } : {}),
   })
 }
 

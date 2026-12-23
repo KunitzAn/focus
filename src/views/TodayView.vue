@@ -1,15 +1,23 @@
 <script setup lang="ts">
-import { ArrowRight, ChevronRight, Clock, Inbox, Plus, Settings } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import autoAnimate, { type AnimationController } from '@formkit/auto-animate'
+import { ArrowRight, ChevronRight, Clock, Inbox, Settings } from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import FoldCard from '../components/FoldCard.vue'
+import DayBar from '../components/motion/DayBar.vue'
+import PlusOrb from '../components/motion/PlusOrb.vue'
+import RollingNumber from '../components/motion/RollingNumber.vue'
+import StickerBurst from '../components/motion/StickerBurst.vue'
 import TaskRow from '../components/TaskRow.vue'
 import TaskSheet from '../components/TaskSheet.vue'
 import TodayBlock from '../components/TodayBlock.vue'
+import { isOpen, lastSettled } from '../lib/closing'
 import { capitalizeFirst, formatDateWithWeekday, isOverdue, shiftDate, todayLocalDate } from '../lib/date'
-import { db, type Task } from '../lib/db'
+import type { Task } from '../lib/db'
 import { addToInbox, alive, byDoneDesc, byTime, byToday, isTimed, reorderToday } from '../lib/tasks'
 import { useDragToQuadrant } from '../lib/useDragToQuadrant'
-import { useLiveQuery } from '../lib/useLiveQuery'
+import { tasksReady, useTasks } from '../lib/useTasks'
+import { focusStickers } from '../welcome'
 
 /**
  * Главный экран. Блоки сверху вниз: по времени, в работе, просрочено, на сегодня,
@@ -17,8 +25,8 @@ import { useLiveQuery } from '../lib/useLiveQuery'
  * без него делается только горящее, а важное-не-срочное копится молча
  * (README «Экраны»).
  */
-const all = useLiveQuery<Task[]>(() => db.tasks.toArray(), [])
-const open = computed(() => alive(all.value).filter((t) => !t.doneAt))
+const all = useTasks()
+const open = computed(() => alive(all.value).filter(isOpen))
 
 const today = todayLocalDate()
 
@@ -50,11 +58,13 @@ const inboxCount = computed(() => open.value.filter((t) => t.inbox).length)
 
 // Сделанное сегодня: видно, что день не прошёл зря. Вчерашнее сюда не
 // лезет — для истории будет Архив (этап 5).
-const doneToday = computed(() =>
+const closedToday = computed(() =>
   alive(all.value)
     .filter((t) => t.doneAt && t.doneAt.slice(0, 10) === today)
     .sort(byDoneDesc),
 )
+// Только что закрытая ещё стоит на своём месте (closing.ts)
+const doneToday = computed(() => closedToday.value.filter((t) => !isOpen(t)))
 
 const empty = computed(
   () =>
@@ -89,9 +99,36 @@ const dayTotal = computed(
     dueToday.value.length +
     importantNoDate.value.length,
 )
-const dayProgress = computed(() =>
-  dayTotal.value ? Math.round((doneToday.value.length / dayTotal.value) * 100) : 0,
-)
+
+/**
+ * Закрыто последнее дело дня — вылетают стикеры с заставки. Дело дня — то,
+ * что не ждёт: по времени, в работе, просрочено, на сегодня. «Важное без
+ * срока» не в счёт: оно лежит всегда, и до праздника дело бы не дошло.
+ */
+const burst = ref<InstanceType<typeof StickerBurst>>()
+watch(lastSettled, (task) => {
+  const wasDue = task?.startedAt || (task?.dueDate && task.dueDate <= today)
+  const left = timedToday.value.length + doing.value.length + overdue.value.length + dueToday.value.length
+  if (wasDue && !left) burst.value?.fire(0.5, 0.55).catch(console.error)
+})
+
+/**
+ * Блоки сдвигаются плавно, когда сосед появился или опустел. Включаем
+ * только после первого ответа базы: иначе при запуске весь экран
+ * проявлялся бы по частям.
+ */
+const column = ref<HTMLElement>()
+let columnMotion: AnimationController | undefined
+onMounted(() => {
+  columnMotion = autoAnimate(column.value!, { duration: 260, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' })
+  if (tasksReady.value) return
+  columnMotion.disable()
+  watch(tasksReady, async () => {
+    await nextTick()
+    setTimeout(() => columnMotion?.enable())
+  }, { once: true })
+})
+onBeforeUnmount(() => columnMotion?.destroy?.())
 
 /**
  * «Завтра» стоит сразу под «На сегодня», чтобы сроки шли подряд, но по
@@ -165,8 +202,8 @@ function openNew() {
 </script>
 
 <template>
-  <main class="min-h-dvh pb-24 px-4 pt-[env(safe-area-inset-top)] bg-bg">
-    <div class="mx-auto max-w-md flex flex-col gap-4">
+  <main class="min-h-dvh pb-24 px-4 pt-[env(safe-area-inset-top)]">
+    <div ref="column" class="mx-auto max-w-md flex flex-col gap-4">
       <header class="pt-5 flex items-center gap-3">
         <div class="flex-1 min-w-0">
           <p class="label-section text-muted">{{ todayLabel }}</p>
@@ -175,28 +212,13 @@ function openNew() {
         <RouterLink to="/settings" aria-label="Настройки" class="shrink-0 p-2 text-muted tappable">
           <Settings :size="20" />
         </RouterLink>
-        <button
-          type="button"
-          aria-label="Новая задача"
-          @click="openNew"
-          class="shrink-0 w-11 h-11 rounded-2xl grid place-items-center text-white bg-accent pressable"
-          :style="{ boxShadow: '0 8px 20px -6px color-mix(in srgb, var(--accent) 60%, transparent)' }"
-        >
-          <Plus :size="20" :stroke-width="2.5" />
-        </button>
+        <PlusOrb label="Новая задача" @click="openNew" />
       </header>
 
       <!-- Полоска дня. Показываем, только когда уже что-то закрыто: пустая
-           полоска с утра — это упрёк, а не польза -->
-      <div v-if="doneToday.length" class="flex items-center gap-2.5 px-1">
-        <div class="flex-1 h-1.5 rounded-full overflow-hidden bg-line">
-          <div
-            class="h-full rounded-full transition-[width] duration-500"
-            :style="{ width: `${dayProgress}%`, backgroundColor: 'var(--done)' }"
-          />
-        </div>
-        <span class="text-[0.6875rem] font-semibold text-done">{{ doneToday.length }} из {{ dayTotal }}</span>
-      </div>
+           полоска с утра — это упрёк, а не польза. Первый раз появляется,
+           когда строка уже уехала: иначе список прыгнул бы под пальцем -->
+      <DayBar v-if="doneToday.length" :done="closedToday.length" :total="dayTotal" />
 
       <!-- Захват мысли — первое поле на главном экране: чтобы записать, не
            нужно ничего открывать и ни во что целиться -->
@@ -209,15 +231,17 @@ function openNew() {
           @keyup.enter="capture"
           class="w-full rounded-2xl glass py-3 pl-4 pr-12 text-sm text-ink placeholder:text-muted outline-none focus:ring-2 focus:ring-accent"
         />
-        <button
-          v-if="draft.trim()"
-          type="button"
-          aria-label="В инбокс"
-          @click="capture"
-          class="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl grid place-items-center text-white bg-accent tappable"
-        >
-          <ArrowRight :size="17" :stroke-width="2.5" />
-        </button>
+        <Transition name="send">
+          <button
+            v-if="draft.trim()"
+            type="button"
+            aria-label="В инбокс"
+            @click="capture"
+            class="absolute right-1.5 top-1/2 -mt-[18px] w-9 h-9 rounded-xl grid place-items-center text-white bg-accent"
+          >
+            <ArrowRight :size="17" :stroke-width="2.5" />
+          </button>
+        </Transition>
       </div>
 
       <RouterLink
@@ -226,7 +250,7 @@ function openNew() {
         class="glass rounded-2xl px-3.5 py-3 flex items-center gap-2.5 text-sm text-ink pressable"
       >
         <Inbox :size="16" class="text-indigo" />
-        <span class="flex-1">В инбоксе: {{ inboxCount }}</span>
+        <span class="flex-1 flex items-center gap-1">В инбоксе: <RollingNumber :value="inboxCount" class="font-semibold" /></span>
         <span class="text-xs font-medium text-accent">Разобрать</span>
       </RouterLink>
 
@@ -281,10 +305,11 @@ function openNew() {
         />
       </section>
 
-      <div v-if="empty" class="glass rounded-3xl py-10 px-6 text-center">
-        <p class="text-3xl">🌤️</p>
-        <p class="mt-2 text-sm font-medium text-ink">На сегодня ничего</p>
-        <p class="mt-0.5 text-xs text-muted">Можно выдохнуть</p>
+      <div v-if="empty && tasksReady" class="glass rounded-3xl py-10 px-6 text-center">
+        <p class="text-xl font-bold tracking-tight text-ink">
+          {{ doneToday.length ? 'Всё на сегодня!' : 'На сегодня ничего' }}
+        </p>
+        <p class="mt-1 text-sm text-muted">Можно выдохнуть</p>
       </div>
 
       <section v-if="ahead.length" class="flex flex-col gap-2">
@@ -307,21 +332,27 @@ function openNew() {
             {{ timedTomorrow.map((t) => t.dueTime).join(', ') }}
           </span>
         </button>
-        <template v-if="tomorrowOpen">
-          <TaskRow v-for="task in timedTomorrow" :key="task.id" :task="task" @open="openTask" />
-        </template>
-        <TodayBlock
-          v-if="tomorrowOpen && dueTomorrow.length"
-          zone="tomorrow"
-          :tasks="dueTomorrow"
-          color="var(--accent)"
-          :dragging="dragging"
-          :over="over"
-          :over-index="overIndex"
-          can-move-to-today
-          @open="openTask"
-          @grab="startDrag"
-        />
+        <Transition name="fold">
+          <div v-if="tomorrowOpen" class="fold">
+            <div>
+              <div class="flex flex-col gap-2">
+                <TaskRow v-for="task in timedTomorrow" :key="task.id" :task="task" @open="openTask" />
+                <TodayBlock
+                  v-if="dueTomorrow.length"
+                  zone="tomorrow"
+                  :tasks="dueTomorrow"
+                  color="var(--accent)"
+                  :dragging="dragging"
+                  :over="over"
+                  :over-index="overIndex"
+                  can-move-to-today
+                  @open="openTask"
+                  @grab="startDrag"
+                />
+              </div>
+            </div>
+          </div>
+        </Transition>
       </section>
 
       <section v-if="importantNoDate.length" class="flex flex-col gap-2">
@@ -338,14 +369,9 @@ function openNew() {
         />
       </section>
 
-      <details v-if="doneToday.length" class="glass rounded-3xl p-3">
-        <summary class="label-section text-muted cursor-pointer select-none">
-          Сделано сегодня — {{ doneToday.length }}
-        </summary>
-        <div class="flex flex-col gap-2 pt-3">
-          <TaskRow v-for="task in doneToday" :key="task.id" :task="task" @open="openTask" />
-        </div>
-      </details>
+      <FoldCard v-if="doneToday.length" title="Сделано сегодня" :count="doneToday.length">
+        <TaskRow v-for="task in doneToday" :key="task.id" :task="task" @open="openTask" />
+      </FoldCard>
     </div>
 
     <!-- «Призрак» под пальцем, как в матрице; pointer-events-none обязателен -->
@@ -361,6 +387,25 @@ function openNew() {
       {{ dragging.title }}
     </div>
 
+    <StickerBurst ref="burst" :stickers="focusStickers" />
     <TaskSheet :open="sheetOpen" :task="editing" @close="sheetOpen = false" />
   </main>
 </template>
+
+<style scoped>
+/* Стрелка «в инбокс» выскакивает, когда есть что отправить, и улетает с мыслью */
+.send-enter-active {
+  transition: transform 0.3s var(--spring), opacity 0.12s ease;
+}
+.send-leave-active {
+  transition: transform 0.14s ease-in, opacity 0.14s ease;
+}
+.send-enter-from {
+  transform: scale(0.4) rotate(-60deg);
+  opacity: 0;
+}
+.send-leave-to {
+  transform: translateX(14px) scale(0.6);
+  opacity: 0;
+}
+</style>

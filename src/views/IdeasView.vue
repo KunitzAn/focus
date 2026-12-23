@@ -61,7 +61,7 @@ function plannedLabel(list: Task[]): string {
 </script>
 
 <template>
-  <main class="min-h-dvh pb-24 px-4 pt-[env(safe-area-inset-top)] bg-bg">
+  <main class="min-h-dvh pb-24 px-4 pt-[env(safe-area-inset-top)]">
     <div class="mx-auto max-w-md flex flex-col gap-4">
       <header class="pt-5">
         <h1 class="text-[1.75rem] font-bold tracking-tight text-ink leading-none">Идеи</h1>

@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { Check, Clock, GripVertical, Pause, Play, Star } from '@lucide/vue'
-import { computed } from 'vue'
+import { Clock, GripVertical, Pause, Play } from '@lucide/vue'
+import { computed, ref, watch } from 'vue'
+import { isClosing } from '../lib/closing'
 import { isOverdue, relativeDayLabel } from '../lib/date'
 import type { Task } from '../lib/db'
 import { directionTitles } from '../lib/directions'
 import { urgentDays } from '../lib/settings'
 import { daysInWork, isTimed, toggleDone, toggleImportant, toggleStarted } from '../lib/tasks'
 import { QUADRANTS, quadrantOf } from '../lib/urgency'
+import DoneCheck from './motion/DoneCheck.vue'
+import StarToggle from './motion/StarToggle.vue'
 
 const props = withDefaults(defineProps<{ task: Task; movable?: boolean; dragging?: boolean }>(), {
   movable: false,
@@ -41,6 +44,9 @@ const timed = computed(() => isTimed(props.task))
 // снимается при закрытии, но пришедшая со старого устройства строка может
 // нести и то и другое.
 const doing = computed(() => !props.task.doneAt && props.task.startedAt !== null)
+// Подпись держим, пока закрытая строка ещё на месте: иначе у задачи без
+// срока пропала бы вся вторая строчка, и список дёрнулся бы под пальцем.
+const showWork = computed(() => props.task.startedAt !== null && (!props.task.doneAt || isClosing(props.task.id)))
 const workLabel = computed(() => {
   if (!props.task.startedAt) return ''
   const days = daysInWork(props.task.startedAt)
@@ -51,6 +57,17 @@ const workLabel = computed(() => {
   const teen = days % 100 >= 12 && days % 100 <= 14
   const word = !teen && tail >= 2 && tail <= 4 ? 'дня' : 'дней'
   return `в работе ${days} ${word}`
+})
+
+/**
+ * Взялась — по карточке один раз пробегает луч. На «Сегодня» задача при
+ * этом переезжает в другой блок, то есть строка рождается заново, поэтому
+ * смотрим и на свежесть `startedAt`, а не только на смену статуса.
+ */
+const JUST_STARTED_MS = 1500
+const beam = ref(doing.value && Date.now() - Date.parse(props.task.startedAt!) < JUST_STARTED_MS ? 1 : 0)
+watch(doing, (now) => {
+  if (now) beam.value++
 })
 </script>
 
@@ -66,39 +83,29 @@ const workLabel = computed(() => {
   -->
   <div
     :data-task-id="task.id"
-    class="glass rounded-2xl pl-3.5 pr-2 py-2.5 flex items-center gap-2.5 pressable"
-    :class="[dragging ? 'opacity-35' : '', doing ? 'glow-tr' : timed && !task.doneAt ? 'glow' : '', task.doneAt ? 'opacity-60' : '']"
+    class="relative glass rounded-2xl pl-3.5 pr-2 py-2.5 flex items-center gap-2.5 pressable"
+    :class="[dragging ? 'opacity-35' : '', doing ? 'glow-tr' : timed && !task.doneAt ? 'glow' : '', task.doneAt ? 'is-done' : '']"
     :style="{
       ...(edgeColor ? { '--edge': edgeColor } : {}),
       ...(doing ? { '--glow': 'var(--doing)' } : timed ? { '--glow': 'var(--indigo)' } : {}),
     }"
     :data-edge="edgeColor ? '' : undefined"
   >
-    <!-- Кружок «сделано». Обводка→заливка с плавным переходом: нажатие
-         должно чувствоваться, а не просто менять картинку -->
-    <button
-      type="button"
-      :aria-label="task.doneAt ? `Вернуть: ${task.title}` : `Выполнено: ${task.title}`"
-      @click="toggleDone(task)"
-      class="shrink-0 w-[22px] h-[22px] rounded-full grid place-items-center border-2 tappable"
-      :class="task.doneAt ? 'border-done text-white' : 'border-line text-transparent'"
-      :style="task.doneAt ? { backgroundColor: 'var(--done)' } : undefined"
-    >
-      <Check :size="13" :stroke-width="3" />
-    </button>
+    <span v-if="beam && doing" :key="beam" class="beam" aria-hidden="true" />
+
+    <DoneCheck
+      :done="Boolean(task.doneAt)"
+      :label="task.doneAt ? `Вернуть: ${task.title}` : `Выполнено: ${task.title}`"
+      @toggle="toggleDone(task)"
+    />
 
     <!-- Вся строка открывает форму: попадать пальцем в мелкий «карандаш» на
          телефоне неудобно, а отдельная кнопка «изменить» съела бы ширину -->
     <button type="button" class="flex-1 min-w-0 text-left py-0.5" @click="emit('open', task)">
-      <span
-        class="block text-[0.9375rem] leading-snug text-ink truncate"
-        :class="task.doneAt ? 'line-through text-muted' : ''"
-      >
-        {{ task.title }}
-      </span>
-      <span v-if="task.dueDate || direction || doing" class="mt-0.5 flex items-center gap-1.5 text-[0.6875rem]">
-        <span v-if="doing" class="shrink-0 font-semibold text-doing">{{ workLabel }}</span>
-        <span v-if="doing && (task.dueDate || direction)" class="text-muted opacity-40">·</span>
+      <span class="block text-[0.9375rem] leading-snug text-ink truncate"><span class="title">{{ task.title }}</span></span>
+      <span v-if="task.dueDate || direction || showWork" class="mt-0.5 flex items-center gap-1.5 text-[0.6875rem]">
+        <span v-if="showWork" class="shrink-0 font-semibold text-doing">{{ workLabel }}</span>
+        <span v-if="showWork && (task.dueDate || direction)" class="text-muted opacity-40">·</span>
         <span
           v-if="timed"
           class="shrink-0 rounded-full bg-indigo text-white font-bold text-xs leading-none pl-1.5 pr-2 py-1 flex items-center gap-1"
@@ -139,21 +146,19 @@ const workLabel = computed(() => {
       :aria-label="doing ? `Отложить: ${task.title}` : `Взяться: ${task.title}`"
       @click="toggleStarted(task)"
       class="shrink-0 w-7 h-7 rounded-full grid place-items-center tappable"
-      :class="doing ? 'text-doing' : 'text-muted opacity-35'"
+      :class="doing ? 'text-doing' : 'text-muted'"
       :style="doing ? { backgroundColor: 'color-mix(in srgb, var(--doing) 14%, transparent)' } : undefined"
     >
-      <component :is="doing ? Pause : Play" :size="14" fill="currentColor" />
+      <!-- Обе иконки на месте, меняется только видимость: смена без рывка -->
+      <Play :size="14" fill="currentColor" class="swap opacity-40" :class="doing ? 'swap-off' : ''" />
+      <Pause :size="14" fill="currentColor" class="swap" :class="doing ? '' : 'swap-off'" />
     </button>
 
-    <button
-      type="button"
-      :aria-label="task.important ? `Не важно: ${task.title}` : `Важно: ${task.title}`"
-      @click="toggleImportant(task)"
-      class="shrink-0 w-7 h-7 rounded-full grid place-items-center tappable"
-      :class="task.important ? 'text-plan' : 'text-muted opacity-35'"
-    >
-      <Star :size="17" :fill="task.important ? 'currentColor' : 'none'" />
-    </button>
+    <StarToggle
+      :on="task.important"
+      :label="task.important ? `Не важно: ${task.title}` : `Важно: ${task.title}`"
+      @toggle="toggleImportant(task)"
+    />
   </div>
 </template>
 
@@ -162,5 +167,57 @@ const workLabel = computed(() => {
    сломал выравнивание карточек без квадранта (инбокс, закрытые). */
 [data-edge] {
   box-shadow: inset 3px 0 0 var(--edge), var(--glass-shadow);
+}
+
+/* Зачёркивание — фоном, а не line-through: линию можно провести слева направо */
+.title {
+  background: linear-gradient(currentColor, currentColor) no-repeat 0 56% / 0% 1.5px;
+  transition: background-size 0.16s ease, color 0.2s ease;
+}
+.is-done .title {
+  color: var(--muted);
+  background-size: 100% 1.5px;
+  transition: background-size 0.36s var(--out) 0.12s, color 0.3s ease 0.12s;
+}
+
+.swap {
+  grid-area: 1 / 1;
+  transition: opacity 0.18s ease, transform 0.32s var(--spring);
+}
+.swap-off {
+  opacity: 0;
+  transform: scale(0.3) rotate(-50deg);
+}
+
+@property --beam {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.beam {
+  position: absolute;
+  inset: -1px;
+  padding: 2px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: conic-gradient(from var(--beam), transparent 62%, var(--doing) 88%, #fff 97%, transparent);
+  -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: beam 1.15s cubic-bezier(0.45, 0.05, 0.3, 1);
+}
+@keyframes beam {
+  0% {
+    --beam: 0deg;
+    opacity: 0;
+  }
+  15%,
+  75% {
+    opacity: 1;
+  }
+  100% {
+    --beam: 400deg;
+    opacity: 0;
+  }
 }
 </style>

@@ -89,7 +89,7 @@ function resend() {
 </script>
 
 <template>
-  <main class="min-h-dvh p-6 flex justify-center bg-bg">
+  <main class="min-h-dvh p-6 flex justify-center">
     <div class="w-full max-w-md flex flex-col gap-6 pt-[env(safe-area-inset-top)]">
       <!-- Без кнопки «назад»: без входа в приложении идти некуда (router.ts) -->
       <header class="pt-6 flex items-center gap-3">

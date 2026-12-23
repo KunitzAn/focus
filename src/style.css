@@ -35,6 +35,23 @@
   --blob-b: rgb(150 226 210 / 0.45);
   --blob-c: rgb(200 175 255 / 0.5);
   --blob-d: rgb(255 210 160 / 0.4);
+
+  /*
+   * Градиент холма с заставки (src/welcome/focusTheme.ts). Он громкий,
+   * поэтому живёт только в трёх местах: «+», полоска дня и отсвет под
+   * таб-баром. Смысла не несёт: смысловые цвета — квадранты выше.
+   */
+  --sun-1: #ffb02e;
+  --sun-2: #ff5f6d;
+  --sun-3: #9a72ff;
+  --sun-4: #2f7bff;
+  --sun: linear-gradient(100deg, var(--sun-1), var(--sun-2) 34%, var(--sun-3) 68%, var(--sun-4));
+  /* Блик на подсветке активной вкладки */
+  --drop-shine: rgb(255 255 255 / 0.4);
+
+  /* Одна пружинка и один спокойный выход на всё приложение */
+  --spring: cubic-bezier(0.3, 1.45, 0.5, 1);
+  --out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -58,10 +75,11 @@
 
     --glass-border: rgb(255 255 255 / 0.08);
     --glass-shadow: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 12px 30px -10px rgb(0 0 0 / 0.6);
-    --blob-a: rgb(80 80 200 / 0.24);
-    --blob-b: rgb(40 150 130 / 0.18);
-    --blob-c: rgb(120 90 220 / 0.24);
-    --blob-d: rgb(200 150 60 / 0.14);
+    --blob-a: rgb(80 80 200 / 0.3);
+    --blob-b: rgb(40 150 130 / 0.24);
+    --blob-c: rgb(120 90 220 / 0.3);
+    --blob-d: rgb(200 150 60 / 0.18);
+    --drop-shine: rgb(255 255 255 / 0.07);
   }
 }
 
@@ -169,6 +187,53 @@
   opacity: 0.5;
 }
 
+/* Раскрытие свёрнутого блока: `<Transition name="fold"><div class="fold"><div>…` */
+.fold {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.fold > div {
+  min-height: 0;
+}
+.fold-enter-active,
+.fold-leave-active {
+  transition: grid-template-rows 0.28s var(--out);
+}
+/* Обрезаем только в движении: иначе срезались бы тени карточек */
+.fold-enter-active > div,
+.fold-leave-active > div {
+  overflow: hidden;
+}
+.fold-enter-from,
+.fold-leave-to {
+  grid-template-rows: 0fr;
+}
+
+/*
+ * Шар заставки раскрылся — карточки экрана поднимаются на места (классы
+ * вешает App.vue). Только сдвиг, без прозрачности: у стекла на
+ * полупрозрачном родителе пропадает размытие, и карточки моргали бы.
+ */
+.rise main > :first-child > * {
+  animation: rise 0.62s var(--out) both;
+  animation-delay: calc(var(--n, 6) * 42ms);
+}
+.rise.is-waiting main > :first-child > * {
+  animation: none;
+  transform: translateY(64px);
+}
+.rise main > :first-child > :nth-child(1) { --n: 0; }
+.rise main > :first-child > :nth-child(2) { --n: 1; }
+.rise main > :first-child > :nth-child(3) { --n: 2; }
+.rise main > :first-child > :nth-child(4) { --n: 3; }
+.rise main > :first-child > :nth-child(5) { --n: 4; }
+.rise main > :first-child > :nth-child(6) { --n: 5; }
+@keyframes rise {
+  from {
+    transform: translateY(64px);
+  }
+}
+
 /*
  * Системная настройка «меньше движения» — не украшательство: анимации
  * списка при перетаскивании у части людей вызывают тошноту.
@@ -178,11 +243,15 @@
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
   }
 }
 
 html {
+  /* Фон здесь, а не на body: body закрыл бы пятна, они лежат под ним */
+  background: var(--bg);
   color-scheme: light dark;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
@@ -191,14 +260,18 @@ html {
 }
 
 body {
-  background: var(--bg);
   color: var(--ink);
   font-family: ui-rounded, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   font-variant-numeric: tabular-nums;
   min-height: 100dvh;
 }
 
-/* Пастельные пятна на фоне всего приложения — под стеклом карточек */
+/*
+ * Пастельные пятна на фоне всего приложения, под стеклом карточек: те же,
+ * что на заставке. Экраны поэтому без своей заливки (`bg-bg` на <main>
+ * их закрывал). Сверху пятна сходят в ровный фон: там статус-бар, его
+ * красит система одним цветом.
+ */
 body::before {
   content: '';
   position: fixed;
@@ -206,8 +279,9 @@ body::before {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(40% 32% at 8% 6%, var(--blob-a), transparent 70%),
-    radial-gradient(38% 30% at 96% 20%, var(--blob-b), transparent 70%),
-    radial-gradient(46% 34% at 20% 62%, var(--blob-c), transparent 72%),
-    radial-gradient(40% 30% at 92% 88%, var(--blob-d), transparent 70%);
+    linear-gradient(var(--bg), transparent 110px),
+    radial-gradient(46% 32% at 8% 12%, var(--blob-a), transparent 72%),
+    radial-gradient(44% 30% at 96% 26%, var(--blob-b), transparent 72%),
+    radial-gradient(50% 34% at 14% 62%, var(--blob-d), transparent 74%),
+    radial-gradient(50% 34% at 94% 80%, var(--blob-c), transparent 74%);
 }
